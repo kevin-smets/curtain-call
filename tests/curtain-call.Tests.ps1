@@ -142,6 +142,50 @@ Describe 'Get-TaskAction' {
     }
 }
 
+Describe 'Toggle' {
+    BeforeEach {
+        Mock Set-Theme { $true }
+        $script:file = Join-Path $TestDrive 'sub\override.json'
+        Remove-Item $file -ErrorAction SilentlyContinue
+        $script:noon = Utc '2026-12-21 12:00'
+        $script:day = Get-ThemeState $noon $BxlLat $BxlLon
+    }
+
+    It 'flips light to dark and keeps that until sunset' {
+        Mock Get-ItemProperty { [pscustomobject]@{ AppsUseLightTheme = 1 } }
+        Switch-Theme $day $file | Should -BeFalse
+        Should -Invoke Set-Theme -Times 1 -Exactly -ParameterFilter { $Light -eq $false }
+        Get-Override $noon $file | Should -BeFalse
+        Get-Override (Utc '2026-12-21 15:00') $file | Should -BeFalse
+        Get-Override $day.NextRun $file | Should -BeNullOrEmpty
+    }
+
+    It 'forgets the override when toggling back to what the sun says' {
+        Mock Get-ItemProperty { [pscustomobject]@{ AppsUseLightTheme = 1 } }
+        [void](Switch-Theme $day $file)
+        Mock Get-ItemProperty { [pscustomobject]@{ AppsUseLightTheme = 0 } }
+        Switch-Theme $day $file | Should -BeTrue
+        Test-Path $file | Should -BeFalse
+    }
+
+    It 'ignores a damaged override file' {
+        New-Item -ItemType Directory (Split-Path $file) -Force | Out-Null
+        Set-Content $file 'not json'
+        Get-Override $noon $file | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Get-HotkeyScriptContent' {
+    It 'binds Win+C to -Toggle on the installed copy' {
+        $c = Get-HotkeyScriptContent 50.84 4.59
+        $c | Should -BeLike "*#c::Run('conhost.exe --headless *$env:LOCALAPPDATA\CurtainCall\curtain-call.ps1* -Lat 50.84 -Lon 4.59 -Toggle')*"
+    }
+
+    It 'escapes a quote in the path for AutoHotkey' {
+        Get-HotkeyScriptContent 1 2 "C:\O'Brien\c.ps1" | Should -Match ([regex]::Escape("O``'Brien"))
+    }
+}
+
 Describe 'Script file' {
     It 'parses without errors in this PowerShell' {
         $errors = $null

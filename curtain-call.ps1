@@ -8,6 +8,9 @@
   -Install    copy the script to %LOCALAPPDATA%\CurtainCall and register the scheduled task (at logon + at unlock + daily at midnight + at next sunrise/sunset)
   -Uninstall  remove the scheduled task
   -Show       only print today's times and the mode that would be set
+  -Toggle     flip light/dark by hand; the choice holds until the next sunrise or sunset
+  -Hotkey     with -Install: bind Win+C to -Toggle through AutoHotkey v2, which then stays running.
+              -Install without -Hotkey removes the binding again.
 
   -Lat/-Lon   your coordinates (east = positive). When omitted, they are read from
               Windows location services; -Install stores them in the task.
@@ -19,13 +22,18 @@ param(
     [Nullable[double]]$Lon,
     [switch]$Install,
     [switch]$Uninstall,
-    [switch]$Show
+    [switch]$Show,
+    [switch]$Toggle,
+    [switch]$Hotkey
 )
 
 $TaskName = 'CurtainCall'
 $InstallDir = Join-Path $env:LOCALAPPDATA 'CurtainCall'   # copy lives here so the task survives the repo drive unmounting
 $InstalledScript = Join-Path $InstallDir 'curtain-call.ps1'
-$RegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+$OverrideFile = Join-Path $InstallDir 'override.json'     # manual choice made with -Toggle
+$HotkeyScript = Join-Path $InstallDir 'curtain-call.ahk'
+$HotkeyShortcut = Join-Path ([Environment]::GetFolderPath('Startup')) 'CurtainCall hotkey.lnk'
+$RegPath ='HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 
 # Sunrise and sunset in UTC for the given calendar date.
 function Get-SunTimes([datetime]$Date, [double]$Lat, [double]$Lon) {
@@ -89,6 +97,62 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint M
     [void][Win32.Msg]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'ImmersiveColorSet', 2, 5000, [ref]$r)
 }
 
+# The theme chosen with -Toggle ($true = light), or $null when there is none or it has expired.
+function Get-Override([datetime]$Now, [string]$Path = $OverrideFile) {
+    if (-not (Test-Path $Path)) { return $null }
+    try { $o = Get-Content -Path $Path -Raw | ConvertFrom-Json } catch { return $null }
+    if ($Now.ToUniversalTime().Ticks -ge [long]$o.UntilUtcTicks) { return $null }
+    [bool]$o.Light
+}
+
+# Flip the current theme. A choice that differs from the sun is remembered until the next transition.
+# Returns the new theme ($true = light).
+function Switch-Theme($State, [string]$Path = $OverrideFile) {
+    $light = (Get-ItemProperty -Path $RegPath -ErrorAction SilentlyContinue).AppsUseLightTheme -eq 0
+    if ($light -eq $State.Light) {
+        Remove-Item -Path $Path -Force -ErrorAction SilentlyContinue
+    } else {
+        New-Item -ItemType Directory -Path (Split-Path $Path) -Force | Out-Null
+        $until = $State.NextRun.ToUniversalTime().AddMinutes(-1)   # NextRun carries a 1 minute margin
+        @{ Light = $light; UntilUtcTicks = $until.Ticks } | ConvertTo-Json | Set-Content -Path $Path
+    }
+    [void](Set-Theme $light)
+    $light
+}
+
+function Find-AutoHotkey {
+    @(
+        Join-Path $env:LOCALAPPDATA 'Programs\AutoHotkey\v2\AutoHotkey64.exe'
+        Join-Path $env:ProgramFiles 'AutoHotkey\v2\AutoHotkey64.exe'
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+}
+
+function Get-HotkeyScriptContent([double]$Lat, [double]$Lon, [string]$ScriptPath = $InstalledScript) {
+    $cmd = 'conhost.exe {0} -Toggle' -f (Get-TaskAction $Lat $Lon $ScriptPath).Arguments
+    $cmd = $cmd.Replace('`', '``').Replace("'", '`''')   # AutoHotkey escapes
+    @(
+        '#Requires AutoHotkey v2.0'
+        '#SingleInstance Force'
+        "#c::Run('$cmd')"
+    ) -join "`r`n"
+}
+
+function Remove-Hotkey {
+    Get-CimInstance Win32_Process -Filter "Name LIKE 'AutoHotkey%'" |
+        Where-Object { $_.CommandLine -like "*$HotkeyScript*" } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Remove-Item -Path $HotkeyShortcut, $HotkeyScript -Force -ErrorAction SilentlyContinue
+}
+
+function Install-Hotkey([string]$AutoHotkey, [double]$Lat, [double]$Lon) {
+    Set-Content -Path $HotkeyScript -Value (Get-HotkeyScriptContent $Lat $Lon) -Encoding UTF8
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($HotkeyShortcut)
+    $lnk.TargetPath = $AutoHotkey
+    $lnk.Arguments = '"{0}"' -f $HotkeyScript
+    $lnk.Save()
+    Start-Process -FilePath $AutoHotkey -ArgumentList ('"{0}"' -f $HotkeyScript)
+}
+
 function Get-WindowsLocation([int]$TimeoutSeconds = 15) {
     Add-Type -AssemblyName System.Device
     $w = New-Object System.Device.Location.GeoCoordinateWatcher
@@ -125,10 +189,20 @@ function Get-TaskTriggers([datetime]$NextRun) {
 if ($MyInvocation.InvocationName -eq '.') { return }   # dot-sourced: functions only
 
 if ($Uninstall) {
+    Remove-Hotkey
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
     Remove-Item -Path $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host "Task '$TaskName' and $InstallDir removed."
     return
+}
+
+if ($Hotkey) {
+    if (-not $Install) { Write-Error '-Hotkey only works together with -Install.'; exit 1 }
+    $ahk = Find-AutoHotkey
+    if (-not $ahk) {
+        Write-Error 'AutoHotkey v2 not found. Install it with: winget install AutoHotkey.AutoHotkey'
+        exit 1
+    }
 }
 
 if ($null -eq $Lat -or $null -eq $Lon) {
@@ -143,18 +217,28 @@ if ($null -eq $Lat -or $null -eq $Lon) {
     Write-Host "Location from Windows: $Lat, $Lon"
 }
 
-$state = Get-ThemeState (Get-Date) $Lat $Lon
-$mode  = if ($state.Light) { 'light' } else { 'dark' }
+$now   = Get-Date
+$state = Get-ThemeState $now $Lat $Lon
+
+if ($Toggle) {
+    $light = Switch-Theme $state
+    Write-Host ("Theme now {0}." -f $(if ($light) { 'light' } else { 'dark' }))
+    return
+}
+
+$override = Get-Override $now
+$light = if ($null -ne $override) { $override } else { $state.Light }
+$mode  = if ($light) { 'light' } else { 'dark' }
 
 if ($Show) {
     "Sunrise : {0:HH:mm}" -f $state.Sunrise
     "Sunset  : {0:HH:mm}" -f $state.Sunset
-    "Now     : $mode"
+    "Now     : $mode$(if ($null -ne $override) { ' (toggled by hand)' })"
     "Next    : {0:ddd HH:mm}" -f $state.NextRun
     return
 }
 
-[void](Set-Theme $state.Light)
+[void](Set-Theme $light)
 $triggers = Get-TaskTriggers $state.NextRun
 
 if ($Install) {
@@ -165,6 +249,11 @@ if ($Install) {
     $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName $TaskName -Action (Get-TaskAction $Lat $Lon) -Trigger $triggers `
         -Settings $settings -Principal $principal -Force | Out-Null
+    Remove-Hotkey
+    if ($Hotkey) {
+        Install-Hotkey $ahk $Lat $Lon
+        Write-Host 'Win+C now toggles light/dark.'
+    }
     Write-Host ("Installed. Theme now {0}, next switch {1:ddd HH:mm}." -f $mode, $state.NextRun)
 } else {
     Set-ScheduledTask -TaskName $TaskName -Trigger $triggers -ErrorAction SilentlyContinue | Out-Null
