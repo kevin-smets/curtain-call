@@ -195,79 +195,122 @@ function Get-TaskTriggers([datetime]$NextRun) {
     )
 }
 
+function Test-TaskInstalled([string]$Name = $TaskName) {
+    [bool](Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue)
+}
+
 # Copy the script to $Dir and register the task on that copy; optionally add the toggle shortcut.
+# Throws on failure. When no task ends up registered, the copy and the shortcut are removed again,
+# so a failed first install leaves nothing behind and a failed reinstall keeps the old task working.
 function Install-CurtainCall([double]$Lat, [double]$Lon, [datetime]$NextRun, [switch]$Shortcut,
                              [string]$Dir = $InstallDir, [string]$LinkPath = $ToggleShortcut, [string]$Name = $TaskName) {
     $copy = Join-Path $Dir 'curtain-call.ps1'
-    New-Item -ItemType Directory -Path $Dir -Force | Out-Null
-    if ($PSCommandPath -ne $copy) { Copy-Item -Path $PSCommandPath -Destination $copy -Force }
-    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
-                -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
-    $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
-    Register-ScheduledTask -TaskName $Name -Action (Get-TaskAction $Lat $Lon $copy) -Trigger (Get-TaskTriggers $NextRun) `
-        -Settings $settings -Principal $principal -Force | Out-Null
-    Remove-Shortcut $LinkPath
-    if ($Shortcut) { Install-Shortcut $Lat $Lon $LinkPath $copy }
+    try {
+        New-Item -ItemType Directory -Path $Dir -Force -ErrorAction Stop | Out-Null
+        if ($PSCommandPath -ne $copy) { Copy-Item -Path $PSCommandPath -Destination $copy -Force -ErrorAction Stop }
+        $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
+                    -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+        $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+        Register-ScheduledTask -TaskName $Name -Action (Get-TaskAction $Lat $Lon $copy) -Trigger (Get-TaskTriggers $NextRun) `
+            -Settings $settings -Principal $principal -Force -ErrorAction Stop | Out-Null
+        Remove-Shortcut $LinkPath
+        if ($Shortcut) { Install-Shortcut $Lat $Lon $LinkPath $copy }
+    } catch {
+        if (-not (Test-TaskInstalled $Name)) {
+            Remove-Shortcut $LinkPath
+            Remove-Item -Path $Dir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        throw
+    }
 }
 
+# Removes whatever is there and returns a description of each thing removed. Throws on failure.
 function Uninstall-CurtainCall([string]$Dir = $InstallDir, [string]$LinkPath = $ToggleShortcut, [string]$Name = $TaskName) {
-    Remove-Shortcut $LinkPath
-    Unregister-ScheduledTask -TaskName $Name -Confirm:$false -ErrorAction SilentlyContinue
-    Remove-Item -Path $Dir -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path $LinkPath) { Remove-Item -Path $LinkPath -Force -ErrorAction Stop; "shortcut $LinkPath" }
+    if (Test-TaskInstalled $Name) { Unregister-ScheduledTask -TaskName $Name -Confirm:$false -ErrorAction Stop; "task '$Name'" }
+    if (Test-Path $Dir) { Remove-Item -Path $Dir -Recurse -Force -ErrorAction Stop; "folder $Dir" }
 }
 
 # Point the task's one-off trigger at the next transition (the other triggers are rebuilt unchanged).
+# Skipped when the task isn't installed, e.g. when the script is run by hand from the repo.
 function Update-TaskTrigger([datetime]$NextRun, [string]$Name = $TaskName) {
-    Set-ScheduledTask -TaskName $Name -Trigger (Get-TaskTriggers $NextRun) -ErrorAction SilentlyContinue | Out-Null
+    if (-not (Test-TaskInstalled $Name)) { return }
+    Set-ScheduledTask -TaskName $Name -Trigger (Get-TaskTriggers $NextRun) -ErrorAction Stop | Out-Null
+}
+
+# The task runs headless, so the error of a failed run is kept in a file that -Show prints.
+# Only written when the script is installed; a successful run removes it.
+function Save-LastError([string]$Message, [string]$Dir = $InstallDir) {
+    if (-not (Test-Path $Dir)) { return }
+    '{0:yyyy-MM-dd HH:mm}  {1}' -f (Get-Date), $Message |
+        Set-Content -Path (Join-Path $Dir 'last-error.txt') -ErrorAction SilentlyContinue
+}
+
+function Get-LastError([string]$Dir = $InstallDir) {
+    $text = Get-Content -Path (Join-Path $Dir 'last-error.txt') -Raw -ErrorAction SilentlyContinue
+    if ($text) { $text.Trim() }
+}
+
+function Clear-LastError([string]$Dir = $InstallDir) {
+    Remove-Item -Path (Join-Path $Dir 'last-error.txt') -Force -ErrorAction SilentlyContinue
 }
 
 if ($MyInvocation.InvocationName -eq '.') { return }   # dot-sourced: functions only
 
-if ($Uninstall) {
-    Uninstall-CurtainCall
-    Write-Host "Task '$TaskName' and $InstallDir removed."
-    return
-}
-
-if ($null -eq $Lat -or $null -eq $Lon) {
-    $loc = Get-WindowsLocation
-    if (-not $loc) {
-        Write-Error ("Could not get your location from Windows. Enable it in Settings > Privacy & security > " +
-                     "Location (including 'Let desktop apps access your location'), or pass -Lat and -Lon.")
-        exit 1
+$ErrorActionPreference = 'Stop'   # a failed step stops the run instead of reporting success
+try {
+    if ($Uninstall) {
+        $removed = @(Uninstall-CurtainCall)
+        if ($removed) { $removed | ForEach-Object { Write-Host "Removed $_" } } else { Write-Host 'Nothing to remove.' }
+        return
     }
-    $Lat = [math]::Round($loc.Latitude, 2)
-    $Lon = [math]::Round($loc.Longitude, 2)
-    Write-Host "Location from Windows: $Lat, $Lon"
-}
 
-$now   = Get-Date
-$state = Get-ThemeState $now $Lat $Lon
+    if ($null -eq $Lat -or $null -eq $Lon) {
+        $loc = Get-WindowsLocation
+        if (-not $loc) {
+            throw ("Could not get your location from Windows. Enable it in Settings > Privacy & security > " +
+                   "Location (including 'Let desktop apps access your location'), or pass -Lat and -Lon.")
+        }
+        $Lat = [math]::Round($loc.Latitude, 2)
+        $Lon = [math]::Round($loc.Longitude, 2)
+        Write-Host "Location from Windows: $Lat, $Lon"
+    }
 
-if ($Toggle) {
-    $light = Switch-Theme $state
-    Write-Host ("Theme now {0}." -f $(if ($light) { 'light' } else { 'dark' }))
-    return
-}
+    $now   = Get-Date
+    $state = Get-ThemeState $now $Lat $Lon
 
-$override = Get-Override $now
-$light = if ($null -ne $override) { $override } else { $state.Light }
-$mode  = if ($light) { 'light' } else { 'dark' }
+    if ($Toggle) {
+        $light = Switch-Theme $state
+        Write-Host ("Theme now {0}." -f $(if ($light) { 'light' } else { 'dark' }))
+        return
+    }
 
-if ($Show) {
-    "Sunrise : {0:HH:mm}" -f $state.Sunrise
-    "Sunset  : {0:HH:mm}" -f $state.Sunset
-    "Now     : $mode$(if ($null -ne $override) { ' (toggled by hand)' })"
-    "Next    : {0:ddd HH:mm}" -f $state.NextRun
-    return
-}
+    $override = Get-Override $now
+    $light = if ($null -ne $override) { $override } else { $state.Light }
+    $mode  = if ($light) { 'light' } else { 'dark' }
 
-[void](Set-Theme $light)
+    if ($Show) {
+        "Sunrise : {0:HH:mm}" -f $state.Sunrise
+        "Sunset  : {0:HH:mm}" -f $state.Sunset
+        "Now     : $mode$(if ($null -ne $override) { ' (toggled by hand)' })"
+        "Next    : {0:ddd HH:mm}" -f $state.NextRun
+        $lastError = Get-LastError
+        if ($lastError) { "Error   : $lastError" }
+        return
+    }
 
-if ($Install) {
-    Install-CurtainCall $Lat $Lon $state.NextRun -Shortcut:$Shortcut
-    if ($Shortcut) { Write-Host "Ctrl+Alt+D (or Start > 'Curtain Call - switch light-dark') now toggles light/dark." }
-    Write-Host ("Installed. Theme now {0}, next switch {1:ddd HH:mm}." -f $mode, $state.NextRun)
-} else {
-    Update-TaskTrigger $state.NextRun
+    [void](Set-Theme $light)
+
+    if ($Install) {
+        Install-CurtainCall $Lat $Lon $state.NextRun -Shortcut:$Shortcut
+        if ($Shortcut) { Write-Host "Ctrl+Alt+D (or Start > 'Curtain Call - switch light-dark') now toggles light/dark." }
+        Write-Host ("Installed. Theme now {0}, next switch {1:ddd HH:mm}." -f $mode, $state.NextRun)
+    } else {
+        Update-TaskTrigger $state.NextRun
+    }
+    Clear-LastError
+} catch {
+    Save-LastError $_.Exception.Message
+    Write-Error -ErrorRecord $_ -ErrorAction Continue
+    exit 1
 }

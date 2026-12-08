@@ -197,6 +197,107 @@ Describe 'Toggle shortcut' {
     }
 }
 
+Describe 'Install and uninstall' {
+    # Every Task Scheduler cmdlet is mocked; the unique task name is a second safety net
+    # so a broken mock can never touch the real 'CurtainCall' task.
+    BeforeAll {
+        $script:testTask = 'CurtainCall-Pester-' + [guid]::NewGuid()
+        $script:next = (Get-Date).AddHours(3)
+    }
+
+    BeforeEach {
+        $script:dir = Join-Path $TestDrive 'CurtainCall'
+        $script:copy = Join-Path $dir 'curtain-call.ps1'
+        $script:lnk = Join-Path $TestDrive 'toggle.lnk'
+        Remove-Item $dir, $lnk -Recurse -Force -ErrorAction SilentlyContinue
+        Mock Register-ScheduledTask {}
+        Mock Unregister-ScheduledTask {}
+        Mock Set-ScheduledTask {}
+        Mock Get-ScheduledTask {}   # no task installed
+    }
+
+    It 'copies the script and registers the task on the copy' {
+        Install-CurtainCall 50.84 4.59 $next -Dir $dir -LinkPath $lnk -Name $testTask
+        Test-Path $copy | Should -BeTrue
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            $TaskName -eq $testTask -and $Action.Arguments -like "*`"$copy`"*" }
+    }
+
+    It 'fails loudly when the task cannot be registered' {
+        Mock Register-ScheduledTask { Write-Error 'Access is denied.' }
+        { Install-CurtainCall 50.84 4.59 $next -Dir $dir -LinkPath $lnk -Name $testTask } |
+            Should -Throw '*Access is denied*'
+    }
+
+    It 'leaves no copy or shortcut behind when a fresh install fails' {
+        Mock Register-ScheduledTask { Write-Error 'Access is denied.' }
+        { Install-CurtainCall 50.84 4.59 $next -Shortcut -Dir $dir -LinkPath $lnk -Name $testTask } | Should -Throw
+        Test-Path $dir | Should -BeFalse
+        Test-Path $lnk | Should -BeFalse
+    }
+
+    It 'keeps an existing installation when reinstalling fails' {
+        Mock Get-ScheduledTask { [pscustomobject]@{ TaskName = $testTask } }
+        Mock Register-ScheduledTask { Write-Error 'Access is denied.' }
+        New-Item -ItemType Directory $dir | Out-Null
+        Set-Content $copy 'old copy'
+        { Install-CurtainCall 50.84 4.59 $next -Dir $dir -LinkPath $lnk -Name $testTask } | Should -Throw
+        Test-Path $copy | Should -BeTrue
+    }
+
+    It 'removes the task, the folder and the shortcut, and says so' {
+        Mock Get-ScheduledTask { [pscustomobject]@{ TaskName = $testTask } }
+        New-Item -ItemType Directory $dir | Out-Null
+        Set-Content $copy 'copy'
+        Set-Content $lnk 'link'
+        $removed = Uninstall-CurtainCall -Dir $dir -LinkPath $lnk -Name $testTask
+        Should -Invoke Unregister-ScheduledTask -Times 1 -Exactly -ParameterFilter { $TaskName -eq $testTask }
+        Test-Path $dir | Should -BeFalse
+        Test-Path $lnk | Should -BeFalse
+        $removed | Should -HaveCount 3
+    }
+
+    It 'reports only what was there to remove' {
+        $removed = Uninstall-CurtainCall -Dir $dir -LinkPath $lnk -Name $testTask
+        $removed | Should -BeNullOrEmpty
+        Should -Invoke Unregister-ScheduledTask -Times 0 -Exactly
+    }
+
+    It 'fails loudly when the task cannot be removed' {
+        Mock Get-ScheduledTask { [pscustomobject]@{ TaskName = $testTask } }
+        Mock Unregister-ScheduledTask { Write-Error 'Access is denied.' }
+        { Uninstall-CurtainCall -Dir $dir -LinkPath $lnk -Name $testTask } | Should -Throw '*Access is denied*'
+    }
+
+    It 'fails loudly when a task run cannot reschedule itself' {
+        Mock Get-ScheduledTask { [pscustomobject]@{ TaskName = $testTask } }
+        Mock Set-ScheduledTask { Write-Error 'Access is denied.' }
+        { Update-TaskTrigger $next $testTask } | Should -Throw '*Access is denied*'
+    }
+
+    It 'does not try to reschedule when no task is installed (manual run)' {
+        Update-TaskTrigger $next $testTask
+        Should -Invoke Set-ScheduledTask -Times 0 -Exactly
+    }
+}
+
+Describe 'Last error' {
+    It 'keeps the error of a run in the install folder, for -Show' {
+        $dir = Join-Path $TestDrive 'installed'
+        New-Item -ItemType Directory $dir | Out-Null
+        Save-LastError 'Access is denied.' $dir
+        Get-LastError $dir | Should -BeLike '*Access is denied.'
+        Clear-LastError $dir
+        Get-LastError $dir | Should -BeNullOrEmpty
+    }
+
+    It 'writes nothing when the script is not installed' {
+        $dir = Join-Path $TestDrive 'not-installed'
+        Save-LastError 'Access is denied.' $dir
+        Test-Path $dir | Should -BeFalse
+    }
+}
+
 Describe 'Parameters' {
     # Reads the script's parameter metadata only; nothing runs
     It 'does not accept -<A> together with -<B>' -ForEach @(
