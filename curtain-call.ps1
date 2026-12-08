@@ -147,10 +147,11 @@ function Get-ToggleArguments([double]$Lat, [double]$Lon, [string]$ScriptPath = $
 }
 
 # Start menu shortcut that runs -Toggle; Explorer handles its hotkey, so no process keeps running.
-function Install-Shortcut([double]$Lat, [double]$Lon, [string]$Path = $ToggleShortcut) {
+function Install-Shortcut([double]$Lat, [double]$Lon, [string]$Path = $ToggleShortcut,
+                          [string]$ScriptPath = $InstalledScript) {
     $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
     $lnk.TargetPath = Join-Path $env:windir 'System32\conhost.exe'
-    $lnk.Arguments = Get-ToggleArguments $Lat $Lon
+    $lnk.Arguments = Get-ToggleArguments $Lat $Lon $ScriptPath
     $lnk.Hotkey = 'Ctrl+Alt+D'
     $lnk.IconLocation = (Join-Path $env:windir 'System32\themecpl.dll') + ',0'
     $lnk.Description = 'Switch Windows between light and dark until the next sunrise or sunset'
@@ -194,12 +195,36 @@ function Get-TaskTriggers([datetime]$NextRun) {
     )
 }
 
+# Copy the script to $Dir and register the task on that copy; optionally add the toggle shortcut.
+function Install-CurtainCall([double]$Lat, [double]$Lon, [datetime]$NextRun, [switch]$Shortcut,
+                             [string]$Dir = $InstallDir, [string]$LinkPath = $ToggleShortcut, [string]$Name = $TaskName) {
+    $copy = Join-Path $Dir 'curtain-call.ps1'
+    New-Item -ItemType Directory -Path $Dir -Force | Out-Null
+    if ($PSCommandPath -ne $copy) { Copy-Item -Path $PSCommandPath -Destination $copy -Force }
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
+                -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+    $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName $Name -Action (Get-TaskAction $Lat $Lon $copy) -Trigger (Get-TaskTriggers $NextRun) `
+        -Settings $settings -Principal $principal -Force | Out-Null
+    Remove-Shortcut $LinkPath
+    if ($Shortcut) { Install-Shortcut $Lat $Lon $LinkPath $copy }
+}
+
+function Uninstall-CurtainCall([string]$Dir = $InstallDir, [string]$LinkPath = $ToggleShortcut, [string]$Name = $TaskName) {
+    Remove-Shortcut $LinkPath
+    Unregister-ScheduledTask -TaskName $Name -Confirm:$false -ErrorAction SilentlyContinue
+    Remove-Item -Path $Dir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# Point the task's one-off trigger at the next transition (the other triggers are rebuilt unchanged).
+function Update-TaskTrigger([datetime]$NextRun, [string]$Name = $TaskName) {
+    Set-ScheduledTask -TaskName $Name -Trigger (Get-TaskTriggers $NextRun) -ErrorAction SilentlyContinue | Out-Null
+}
+
 if ($MyInvocation.InvocationName -eq '.') { return }   # dot-sourced: functions only
 
 if ($Uninstall) {
-    Remove-Shortcut
-    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-    Remove-Item -Path $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
+    Uninstall-CurtainCall
     Write-Host "Task '$TaskName' and $InstallDir removed."
     return
 }
@@ -238,22 +263,11 @@ if ($Show) {
 }
 
 [void](Set-Theme $light)
-$triggers = Get-TaskTriggers $state.NextRun
 
 if ($Install) {
-    New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-    if ($PSCommandPath -ne $InstalledScript) { Copy-Item -Path $PSCommandPath -Destination $InstalledScript -Force }
-    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
-                -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
-    $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
-    Register-ScheduledTask -TaskName $TaskName -Action (Get-TaskAction $Lat $Lon) -Trigger $triggers `
-        -Settings $settings -Principal $principal -Force | Out-Null
-    Remove-Shortcut
-    if ($Shortcut) {
-        Install-Shortcut $Lat $Lon
-        Write-Host "Ctrl+Alt+D (or Start > 'Curtain Call - switch light-dark') now toggles light/dark."
-    }
+    Install-CurtainCall $Lat $Lon $state.NextRun -Shortcut:$Shortcut
+    if ($Shortcut) { Write-Host "Ctrl+Alt+D (or Start > 'Curtain Call - switch light-dark') now toggles light/dark." }
     Write-Host ("Installed. Theme now {0}, next switch {1:ddd HH:mm}." -f $mode, $state.NextRun)
 } else {
-    Set-ScheduledTask -TaskName $TaskName -Trigger $triggers -ErrorAction SilentlyContinue | Out-Null
+    Update-TaskTrigger $state.NextRun
 }
