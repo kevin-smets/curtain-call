@@ -9,8 +9,9 @@
   -Uninstall  remove the scheduled task
   -Show       only print today's times and the mode that would be set
   -Toggle     flip light/dark by hand; the choice holds until the next sunrise or sunset
-  -Hotkey     with -Install: bind Win+C to -Toggle through AutoHotkey v2, which then stays running.
-              -Install without -Hotkey removes the binding again.
+  -Shortcut   with -Install: add a Start menu shortcut that runs -Toggle, with hotkey Ctrl+Alt+D.
+              Explorer handles the hotkey, so nothing extra keeps running.
+              -Install without -Shortcut removes the shortcut again.
 
   -Lat/-Lon   your coordinates (east = positive). When omitted, they are read from
               Windows location services; -Install stores them in the task.
@@ -24,15 +25,14 @@ param(
     [switch]$Uninstall,
     [switch]$Show,
     [switch]$Toggle,
-    [switch]$Hotkey
+    [switch]$Shortcut
 )
 
 $TaskName = 'CurtainCall'
 $InstallDir = Join-Path $env:LOCALAPPDATA 'CurtainCall'   # copy lives here so the task survives the repo drive unmounting
 $InstalledScript = Join-Path $InstallDir 'curtain-call.ps1'
 $OverrideFile = Join-Path $InstallDir 'override.json'     # manual choice made with -Toggle
-$HotkeyScript = Join-Path $InstallDir 'curtain-call.ahk'
-$HotkeyShortcut = Join-Path ([Environment]::GetFolderPath('Startup')) 'CurtainCall hotkey.lnk'
+$ToggleShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Curtain Call - switch light-dark.lnk'
 $RegPath ='HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 
 # Sunrise and sunset in UTC for the given calendar date.
@@ -120,37 +120,23 @@ function Switch-Theme($State, [string]$Path = $OverrideFile) {
     $light
 }
 
-function Find-AutoHotkey {
-    @(
-        Join-Path $env:LOCALAPPDATA 'Programs\AutoHotkey\v2\AutoHotkey64.exe'
-        Join-Path $env:ProgramFiles 'AutoHotkey\v2\AutoHotkey64.exe'
-    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+function Get-ToggleArguments([double]$Lat, [double]$Lon, [string]$ScriptPath = $InstalledScript) {
+    '{0} -Toggle' -f (Get-TaskAction $Lat $Lon $ScriptPath).Arguments
 }
 
-function Get-HotkeyScriptContent([double]$Lat, [double]$Lon, [string]$ScriptPath = $InstalledScript) {
-    $cmd = 'conhost.exe {0} -Toggle' -f (Get-TaskAction $Lat $Lon $ScriptPath).Arguments
-    $cmd = $cmd.Replace('`', '``').Replace("'", '`''')   # AutoHotkey escapes
-    @(
-        '#Requires AutoHotkey v2.0'
-        '#SingleInstance Force'
-        "#c::Run('$cmd')"
-    ) -join "`r`n"
-}
-
-function Remove-Hotkey {
-    Get-CimInstance Win32_Process -Filter "Name LIKE 'AutoHotkey%'" |
-        Where-Object { $_.CommandLine -like "*$HotkeyScript*" } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Remove-Item -Path $HotkeyShortcut, $HotkeyScript -Force -ErrorAction SilentlyContinue
-}
-
-function Install-Hotkey([string]$AutoHotkey, [double]$Lat, [double]$Lon) {
-    Set-Content -Path $HotkeyScript -Value (Get-HotkeyScriptContent $Lat $Lon) -Encoding UTF8
-    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($HotkeyShortcut)
-    $lnk.TargetPath = $AutoHotkey
-    $lnk.Arguments = '"{0}"' -f $HotkeyScript
+# Start menu shortcut that runs -Toggle; Explorer handles its hotkey, so no process keeps running.
+function Install-Shortcut([double]$Lat, [double]$Lon, [string]$Path = $ToggleShortcut) {
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
+    $lnk.TargetPath = Join-Path $env:windir 'System32\conhost.exe'
+    $lnk.Arguments = Get-ToggleArguments $Lat $Lon
+    $lnk.Hotkey = 'Ctrl+Alt+D'
+    $lnk.IconLocation = (Join-Path $env:windir 'System32\themecpl.dll') + ',0'
+    $lnk.Description = 'Switch Windows between light and dark until the next sunrise or sunset'
     $lnk.Save()
-    Start-Process -FilePath $AutoHotkey -ArgumentList ('"{0}"' -f $HotkeyScript)
+}
+
+function Remove-Shortcut([string]$Path = $ToggleShortcut) {
+    Remove-Item -Path $Path -Force -ErrorAction SilentlyContinue
 }
 
 function Get-WindowsLocation([int]$TimeoutSeconds = 15) {
@@ -189,21 +175,14 @@ function Get-TaskTriggers([datetime]$NextRun) {
 if ($MyInvocation.InvocationName -eq '.') { return }   # dot-sourced: functions only
 
 if ($Uninstall) {
-    Remove-Hotkey
+    Remove-Shortcut
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
     Remove-Item -Path $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host "Task '$TaskName' and $InstallDir removed."
     return
 }
 
-if ($Hotkey) {
-    if (-not $Install) { Write-Error '-Hotkey only works together with -Install.'; exit 1 }
-    $ahk = Find-AutoHotkey
-    if (-not $ahk) {
-        Write-Error 'AutoHotkey v2 not found. Install it with: winget install AutoHotkey.AutoHotkey'
-        exit 1
-    }
-}
+if ($Shortcut -and -not $Install) { Write-Error '-Shortcut only works together with -Install.'; exit 1 }
 
 if ($null -eq $Lat -or $null -eq $Lon) {
     $loc = Get-WindowsLocation
@@ -249,10 +228,10 @@ if ($Install) {
     $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName $TaskName -Action (Get-TaskAction $Lat $Lon) -Trigger $triggers `
         -Settings $settings -Principal $principal -Force | Out-Null
-    Remove-Hotkey
-    if ($Hotkey) {
-        Install-Hotkey $ahk $Lat $Lon
-        Write-Host 'Win+C now toggles light/dark.'
+    Remove-Shortcut
+    if ($Shortcut) {
+        Install-Shortcut $Lat $Lon
+        Write-Host "Ctrl+Alt+D (or Start > 'Curtain Call - switch light-dark') now toggles light/dark."
     }
     Write-Host ("Installed. Theme now {0}, next switch {1:ddd HH:mm}." -f $mode, $state.NextRun)
 } else {

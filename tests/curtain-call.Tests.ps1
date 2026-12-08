@@ -175,14 +175,25 @@ Describe 'Toggle' {
     }
 }
 
-Describe 'Get-HotkeyScriptContent' {
-    It 'binds Win+C to -Toggle on the installed copy' {
-        $c = Get-HotkeyScriptContent 50.84 4.59
-        $c | Should -BeLike "*#c::Run('conhost.exe --headless *$env:LOCALAPPDATA\CurtainCall\curtain-call.ps1* -Lat 50.84 -Lon 4.59 -Toggle')*"
+Describe 'Toggle shortcut' {
+    It 'runs -Toggle on the installed copy, headless' {
+        Get-ToggleArguments 50.84 4.59 |
+            Should -BeLike "--headless powershell.exe *`"$env:LOCALAPPDATA\CurtainCall\curtain-call.ps1`" -Lat 50.84 -Lon 4.59 -Toggle"
     }
 
-    It 'escapes a quote in the path for AutoHotkey' {
-        Get-HotkeyScriptContent 1 2 "C:\O'Brien\c.ps1" | Should -Match ([regex]::Escape("O``'Brien"))
+    It 'lives in the Start menu of the current user, not in Startup' {
+        Split-Path $ToggleShortcut | Should -Be ([Environment]::GetFolderPath('Programs'))
+    }
+
+    It 'writes a shortcut to conhost with hotkey Ctrl+Alt+D' {
+        $path = Join-Path $TestDrive 'toggle.lnk'
+        Install-Shortcut 50.84 4.59 $path
+        $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
+        $lnk.TargetPath | Should -Be (Join-Path $env:windir 'System32\conhost.exe')
+        $lnk.Arguments | Should -Be (Get-ToggleArguments 50.84 4.59)
+        $lnk.Hotkey | Should -Be 'Alt+Ctrl+D'
+        Remove-Shortcut $path
+        Test-Path $path | Should -BeFalse
     }
 }
 

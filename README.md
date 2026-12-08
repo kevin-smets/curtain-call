@@ -1,13 +1,14 @@
+<p align="center"><img src="assets/icon.svg" alt="curtain-call icon" width="200"></p>
+
 # curtain-call
 
-Switches Windows to light mode at sunrise and dark mode at sunset. A single PowerShell script calculates sunrise and sunset locally (NOAA formula, no internet needed) and runs from Task Scheduler. It runs at logon, when you unlock the PC, daily at midnight, and at each sunrise/sunset, and reschedules itself every time it runs. Nothing keeps running in the background, unless you install the optional hotkey.
+Switches Windows to light mode at sunrise and dark mode at sunset. A single PowerShell script calculates sunrise and sunset locally (NOAA formula, no internet needed) and runs from Task Scheduler. It runs at logon, when you unlock the PC, daily at midnight, and at each sunrise/sunset, and reschedules itself every time it runs. Nothing keeps running in the background.
 
 ## Requirements
 
 - Windows 11 (uses `conhost --headless` to run without a visible window)
 - Windows PowerShell 5.1 (built in)
 - No admin rights needed
-- For the Win+C hotkey only: AutoHotkey v2 (`winget install AutoHotkey.AutoHotkey`)
 - For the tests only: Pester 5 or newer (`Install-Module Pester -Scope CurrentUser -SkipPublisherCheck`)
 
 ## Commands
@@ -24,10 +25,10 @@ Same, but with your own coordinates (east = positive longitude), if location ser
 powershell -NoProfile -ExecutionPolicy Bypass -File .\curtain-call.ps1 -Lat 50.85 -Lon 4.35 -Install
 ```
 
-Install with Win+C to toggle light/dark by hand. AutoHotkey then stays running and starts with Windows. Installing again without `-Hotkey` removes the binding:
+Install with a Start menu shortcut "Curtain Call - switch light-dark" that toggles light/dark, also with Ctrl+Alt+D. Explorer handles the hotkey, so nothing keeps running. Installing again without `-Shortcut` removes it:
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File .\curtain-call.ps1 -Install -Hotkey
+powershell -NoProfile -ExecutionPolicy Bypass -File .\curtain-call.ps1 -Install -Shortcut
 ```
 
 Toggle light/dark once; your choice holds until the next sunrise or sunset:
@@ -54,4 +55,4 @@ Run the tests (they change nothing on your system):
 powershell -NoProfile -Command "Invoke-Pester -Path .\tests -Output Detailed"
 ```
 
-`-Install` copies the script to `%LOCALAPPDATA%\CurtainCall` and the task runs that copy, so it keeps working if the folder or drive with the repo is gone. After changing the script, run `-Install` again to update the copy. `-Uninstall` removes the task, the copy and the hotkey.
+`-Install` copies the script to `%LOCALAPPDATA%\CurtainCall` and the task runs that copy, so it keeps working if the folder or drive with the repo is gone. After changing the script, run `-Install` again to update the copy. `-Uninstall` removes the task, the copy and the shortcut.

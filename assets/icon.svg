@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath>
+    <linearGradient id="day" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7cc8ff"/>
+      <stop offset="1" stop-color="#ffe9a8"/>
+    </linearGradient>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#121a3a"/>
+      <stop offset="1" stop-color="#3a3f7a"/>
+    </linearGradient>
+    <mask id="crescent">
+      <rect x="256" width="256" height="512" fill="#fff"/>
+      <circle cx="356" cy="276" r="50" fill="#000"/>
+    </mask>
+  </defs>
+
+  <g clip-path="url(#tile)">
+    <!-- Sky: day on the left, night on the right -->
+    <rect width="256" height="512" fill="url(#day)"/>
+    <rect x="256" width="256" height="512" fill="url(#night)"/>
+
+    <!-- Sun -->
+    <circle cx="186" cy="296" r="58" fill="#ffc83d"/>
+
+    <!-- Moon and stars -->
+    <circle cx="332" cy="296" r="58" fill="#f4f1d0" mask="url(#crescent)"/>
+    <circle cx="300" cy="196" r="7" fill="#f4f1d0"/>
+    <circle cx="390" cy="380" r="5" fill="#f4f1d0"/>
+
+    <!-- Curtains, tied back -->
+    <path d="M0 0 H150 C138 120 112 220 70 300 C96 360 118 430 126 512 H0 Z" fill="#c62a3a"/>
+    <path d="M512 0 H362 C374 120 400 220 442 300 C416 360 394 430 386 512 H512 Z" fill="#c62a3a"/>
+
+    <!-- Valance -->
+    <path d="M0 0 H512 V72 Q448 124 384 72 Q320 124 256 72 Q192 124 128 72 Q64 124 0 72 Z" fill="#9e1b2d"/>
+  </g>
+</svg>
