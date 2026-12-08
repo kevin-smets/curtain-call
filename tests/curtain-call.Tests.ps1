@@ -215,6 +215,21 @@ Describe 'Parameters' {
             Should -BeNullOrEmpty
     }
 
+    # Before validation existed these ran -Show, which changes nothing
+    It 'rejects -Lat <Lat> -Lon <Lon>' -ForEach @(
+        @{ Lat = 90.5;  Lon = 4.35 }
+        @{ Lat = -91;   Lon = 4.35 }
+        @{ Lat = 50.85; Lon = 180.5 }
+        @{ Lat = 50.85; Lon = -181 }
+    ) {
+        { & $ScriptFile -Show -Lat $Lat -Lon $Lon } | Should -Throw
+    }
+
+    It 'rejects comma decimals passed through -File (50,85 would become 5085)' {
+        $out = powershell.exe -NoProfile -NonInteractive -File (Resolve-Path $ScriptFile) -Show -Lat '50,85' -Lon '4,35' 2>&1
+        $LASTEXITCODE | Should -Not -Be 0 -Because ($out | Out-String)
+    }
+
     It 'accepts -Shortcut only together with -Install' {
         $sets = (Get-Command $ScriptFile).ParameterSets | Where-Object { $_.Parameters.Name -contains 'Shortcut' }
         $sets | ForEach-Object { $_.Parameters.Name | Should -Contain 'Install' }

@@ -19,7 +19,7 @@ Install the scheduled task and apply the right theme now. Your location is read 
 powershell -NoProfile -ExecutionPolicy Bypass -File .\curtain-call.ps1 -Install
 ```
 
-Same, but with your own coordinates (east = positive longitude), if location services are off:
+Same, but with your own coordinates (decimal point, not comma; east = positive longitude), if location services are off:
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File .\curtain-call.ps1 -Lat 50.85 -Lon 4.35 -Install

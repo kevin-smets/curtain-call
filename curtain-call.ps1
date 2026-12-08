@@ -24,12 +24,14 @@ param(
     [Parameter(ParameterSetName = 'Install')]
     [Parameter(ParameterSetName = 'Show')]
     [Parameter(ParameterSetName = 'Toggle')]
+    [ValidateRange(-90.0, 90.0)]   # also catches "50,85", which -File turns into 5085
     [Nullable[double]]$Lat,
 
     [Parameter(ParameterSetName = 'Run')]
     [Parameter(ParameterSetName = 'Install')]
     [Parameter(ParameterSetName = 'Show')]
     [Parameter(ParameterSetName = 'Toggle')]
+    [ValidateRange(-180.0, 180.0)]
     [Nullable[double]]$Lon,
 
     [Parameter(ParameterSetName = 'Install', Mandatory)]
