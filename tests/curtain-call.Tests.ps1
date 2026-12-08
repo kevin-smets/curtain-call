@@ -197,6 +197,30 @@ Describe 'Toggle shortcut' {
     }
 }
 
+Describe 'Parameters' {
+    # Reads the script's parameter metadata only; nothing runs
+    It 'does not accept -<A> together with -<B>' -ForEach @(
+        @{ A = 'Install';   B = 'Uninstall' }
+        @{ A = 'Install';   B = 'Toggle' }
+        @{ A = 'Install';   B = 'Show' }
+        @{ A = 'Uninstall'; B = 'Show' }
+        @{ A = 'Uninstall'; B = 'Toggle' }
+        @{ A = 'Show';      B = 'Toggle' }
+        @{ A = 'Shortcut';  B = 'Toggle' }
+        @{ A = 'Shortcut';  B = 'Show' }
+        @{ A = 'Shortcut';  B = 'Uninstall' }
+    ) {
+        (Get-Command $ScriptFile).ParameterSets |
+            Where-Object { $_.Parameters.Name -contains $A -and $_.Parameters.Name -contains $B } |
+            Should -BeNullOrEmpty
+    }
+
+    It 'accepts -Shortcut only together with -Install' {
+        $sets = (Get-Command $ScriptFile).ParameterSets | Where-Object { $_.Parameters.Name -contains 'Shortcut' }
+        $sets | ForEach-Object { $_.Parameters.Name | Should -Contain 'Install' }
+    }
+}
+
 Describe 'Script file' {
     It 'parses without errors in this PowerShell' {
         $errors = $null

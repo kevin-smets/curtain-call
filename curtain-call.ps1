@@ -18,14 +18,34 @@
 
   Dot-sourcing the script (. .\curtain-call.ps1) only loads the functions; the tests use this.
 #>
+[CmdletBinding(DefaultParameterSetName = 'Run')]
 param(
+    [Parameter(ParameterSetName = 'Run')]
+    [Parameter(ParameterSetName = 'Install')]
+    [Parameter(ParameterSetName = 'Show')]
+    [Parameter(ParameterSetName = 'Toggle')]
     [Nullable[double]]$Lat,
+
+    [Parameter(ParameterSetName = 'Run')]
+    [Parameter(ParameterSetName = 'Install')]
+    [Parameter(ParameterSetName = 'Show')]
+    [Parameter(ParameterSetName = 'Toggle')]
     [Nullable[double]]$Lon,
+
+    [Parameter(ParameterSetName = 'Install', Mandatory)]
     [switch]$Install,
+
+    [Parameter(ParameterSetName = 'Install')]
+    [switch]$Shortcut,
+
+    [Parameter(ParameterSetName = 'Uninstall', Mandatory)]
     [switch]$Uninstall,
+
+    [Parameter(ParameterSetName = 'Show', Mandatory)]
     [switch]$Show,
-    [switch]$Toggle,
-    [switch]$Shortcut
+
+    [Parameter(ParameterSetName = 'Toggle', Mandatory)]
+    [switch]$Toggle
 )
 
 $TaskName = 'CurtainCall'
@@ -181,8 +201,6 @@ if ($Uninstall) {
     Write-Host "Task '$TaskName' and $InstallDir removed."
     return
 }
-
-if ($Shortcut -and -not $Install) { Write-Error '-Shortcut only works together with -Install.'; exit 1 }
 
 if ($null -eq $Lat -or $null -eq $Lon) {
     $loc = Get-WindowsLocation
