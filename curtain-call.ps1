@@ -67,14 +67,14 @@ param(
     [Parameter(ParameterSetName = 'Show')]
     [Parameter(ParameterSetName = 'Toggle')]
     [ValidateRange(-90.0, 90.0)]   # also catches "50,85", which -File turns into 5085
-    [Nullable[double]]$Lat,
+    [double]$Lat,
 
     [Parameter(ParameterSetName = 'Run')]
     [Parameter(ParameterSetName = 'Install')]
     [Parameter(ParameterSetName = 'Show')]
     [Parameter(ParameterSetName = 'Toggle')]
     [ValidateRange(-180.0, 180.0)]
-    [Nullable[double]]$Lon,
+    [double]$Lon,
 
     [Parameter(ParameterSetName = 'Install', Mandatory)]
     [switch]$Install,
@@ -326,7 +326,7 @@ try {
         return
     }
 
-    if ($null -eq $Lat -or $null -eq $Lon) {
+    if (-not ($PSBoundParameters.ContainsKey('Lat') -and $PSBoundParameters.ContainsKey('Lon'))) {
         $loc = Get-WindowsLocation
         if (-not $loc) {
             throw ("Could not get your location from Windows. Enable it in Settings > Privacy & security > " +

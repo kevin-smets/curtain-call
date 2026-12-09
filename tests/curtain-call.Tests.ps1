@@ -389,6 +389,12 @@ Describe 'Help and version' {
         (Get-Help $ScriptFile -Parameter $_).Description | Out-String | Should -Not -BeNullOrEmpty
     }
 
+    It 'shows -Lat and -Lon as plain doubles in the syntax' {
+        $syntax = (Get-Help $ScriptFile).Syntax | Out-String
+        $syntax | Should -Not -Match 'Nullable'
+        $syntax | Should -Match '-Lat <[Dd]ouble>'
+    }
+
     It 'has examples' {
         (Get-Help $ScriptFile).Examples.Example.Code | Should -Not -BeNullOrEmpty
     }
