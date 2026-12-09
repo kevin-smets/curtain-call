@@ -21,12 +21,51 @@ Describe 'Get-SunTimes' {
         MinutesApart $t.Sunset  (Utc $Sunset)  | Should -BeLessOrEqual 3
     }
 
-    It 'returns valid times during polar night and polar day' {
-        foreach ($d in '2026-12-21', '2026-06-21') {
-            $t = Get-SunTimes ([datetime]$d) 78.2 15.6   # Svalbard
-            [double]::IsNaN($t.Sunrise.Ticks) | Should -BeFalse
-            $t.Sunset | Should -BeGreaterOrEqual $t.Sunrise
-        }
+    It 'reports polar <Polar> on <Date> instead of times (Svalbard)' -ForEach @(
+        @{ Date = '2026-06-21'; Polar = 'Day' }
+        @{ Date = '2026-12-21'; Polar = 'Night' }
+    ) {
+        $t = Get-SunTimes ([datetime]$Date) 78.22 15.65
+        $t.Polar | Should -Be $Polar
+        $t.Sunrise | Should -BeNullOrEmpty
+        $t.Sunset | Should -BeNullOrEmpty
+    }
+
+    It 'reports no polar state on an ordinary day' {
+        (Get-SunTimes ([datetime]'2026-06-21') $BxlLat $BxlLon).Polar | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Get-ThemeState around midnight and at the poles' {
+    It 'stays light through the night during the midnight sun (Svalbard, <Now> UTC)' -ForEach @(
+        @{ Now = '2026-06-20 23:30' }   # used to be dark between the clamped "sunset" and UTC midnight
+        @{ Now = '2026-06-21 00:30' }
+        @{ Now = '2026-06-21 12:00' }
+    ) {
+        $s = Get-ThemeState (Utc $Now) 78.22 15.65
+        $s.Light | Should -BeTrue
+        $s.Polar | Should -Be 'Day'
+        $s.NextRun.ToUniversalTime() | Should -BeGreaterThan (Utc $Now)
+    }
+
+    It 'stays dark all day during polar night (Svalbard)' {
+        $s = Get-ThemeState (Utc '2026-12-21 12:00') 78.22 15.65
+        $s.Light | Should -BeFalse
+        $s.Polar | Should -Be 'Night'
+        $s.NextRun.ToUniversalTime() | Should -BeGreaterThan (Utc '2026-12-21 12:00')
+    }
+
+    It 'stays light until a sunset that falls after local midnight (Nome, Alaska)' {
+        # 2026-06-21 00:30 local (AKDT, UTC-8) = 08:30 UTC; the sun of 20 June sets at 01:46 local
+        $s = Get-ThemeState (Utc '2026-06-21 08:30') 64.50 -165.41
+        $s.Light | Should -BeTrue
+        MinutesApart $s.NextRun (Utc '2026-06-21 09:47') | Should -BeLessOrEqual 3
+    }
+
+    It 'goes dark after that late sunset and schedules the next sunrise (Nome, Alaska)' {
+        $s = Get-ThemeState (Utc '2026-06-21 10:00') 64.50 -165.41
+        $s.Light | Should -BeFalse
+        MinutesApart $s.NextRun (Utc '2026-06-21 12:19') | Should -BeLessOrEqual 3
     }
 }
 

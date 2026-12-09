@@ -57,7 +57,8 @@ $OverrideFile = Join-Path $InstallDir 'override.json'     # manual choice made w
 $ToggleShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Curtain Call - switch light-dark.lnk'
 $RegPath ='HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 
-# Sunrise and sunset in UTC for the given calendar date.
+# Sunrise and sunset in UTC for the given calendar date. On a day without them, Polar is
+# 'Day' (the sun stays up) or 'Night' (it stays down) and both times are $null.
 function Get-SunTimes([datetime]$Date, [double]$Lat, [double]$Lon) {
     $rad = [math]::PI / 180
     $g = 2 * [math]::PI / 365 * ($Date.DayOfYear - 1)
@@ -68,29 +69,48 @@ function Get-SunTimes([datetime]$Date, [double]$Lat, [double]$Lon) {
             - 0.002697 * [math]::Cos(3 * $g) + 0.00148 * [math]::Sin(3 * $g)
     $cosHa = [math]::Cos(90.833 * $rad) / ([math]::Cos($Lat * $rad) * [math]::Cos($decl)) `
              - [math]::Tan($Lat * $rad) * [math]::Tan($decl)
-    $cosHa = [math]::Max([double]-1, [math]::Min([double]1, $cosHa))   # polar day/night guard
+    if ($cosHa -lt -1) { return [pscustomobject]@{ Sunrise = $null; Sunset = $null; Polar = 'Day' } }
+    if ($cosHa -gt 1)  { return [pscustomobject]@{ Sunrise = $null; Sunset = $null; Polar = 'Night' } }
     $ha = [math]::Acos($cosHa) / $rad
 
     $utcMidnight = [datetime]::SpecifyKind($Date.Date, 'Utc')
     [pscustomobject]@{
         Sunrise = $utcMidnight.AddMinutes(720 - 4 * ($Lon + $ha) - $eqTime)
         Sunset  = $utcMidnight.AddMinutes(720 - 4 * ($Lon - $ha) - $eqTime)
+        Polar   = $null
     }
 }
 
 # Which theme applies at $Now, and when the next transition run should happen (local time).
+# Looks at yesterday, today and tomorrow: a sunset can fall after local midnight (far north,
+# or far west in a time zone), and a polar day or night has no transition at all.
 function Get-ThemeState([datetime]$Now, [double]$Lat, [double]$Lon) {
     $nowUtc = $Now.ToUniversalTime()
-    $today  = Get-SunTimes $Now $Lat $Lon
-
-    if     ($nowUtc -lt $today.Sunrise) { $next = $today.Sunrise }
-    elseif ($nowUtc -lt $today.Sunset)  { $next = $today.Sunset }
-    else                                { $next = (Get-SunTimes $Now.AddDays(1) $Lat $Lon).Sunrise }
+    $events = foreach ($offset in -1, 0, 1) {
+        $day = $Now.Date.AddDays($offset)
+        $sun = Get-SunTimes $day $Lat $Lon
+        if ($offset -eq 0) { $today = $sun }
+        if ($sun.Polar) {
+            # no transition that day: its state holds from its local midnight on
+            [pscustomobject]@{ At = $day.ToUniversalTime(); Light = $sun.Polar -eq 'Day' }
+        } else {
+            [pscustomobject]@{ At = $sun.Sunrise; Light = $true }
+            [pscustomobject]@{ At = $sun.Sunset;  Light = $false }
+        }
+    }
+    $events = @($events | Sort-Object At)
+    $past   = @($events | Where-Object { $_.At -le $nowUtc })
+    $future = @($events | Where-Object { $_.At -gt $nowUtc })   # never empty: tomorrow is always ahead
+    $light  = if ($past) { $past[-1].Light } else { -not $events[0].Light }
+    # Next run at the next change of theme; during a polar day or night, at the next local midnight
+    $change = @($future | Where-Object { $_.Light -ne $light })
+    $next   = if ($change) { $change[0].At } else { $future[0].At }
 
     [pscustomobject]@{
-        Light   = $nowUtc -ge $today.Sunrise -and $nowUtc -lt $today.Sunset
-        Sunrise = $today.Sunrise.ToLocalTime()
-        Sunset  = $today.Sunset.ToLocalTime()
+        Light   = $light
+        Polar   = $today.Polar
+        Sunrise = $(if ($today.Sunrise) { $today.Sunrise.ToLocalTime() })
+        Sunset  = $(if ($today.Sunset)  { $today.Sunset.ToLocalTime() })
         NextRun = $next.AddMinutes(1).ToLocalTime()   # small margin so the run lands after the transition
     }
 }
@@ -290,8 +310,12 @@ try {
     $mode  = if ($light) { 'light' } else { 'dark' }
 
     if ($Show) {
-        "Sunrise : {0:HH:mm}" -f $state.Sunrise
-        "Sunset  : {0:HH:mm}" -f $state.Sunset
+        if ($state.Polar) {
+            "Sun     : stays {0} all day" -f $(if ($state.Polar -eq 'Day') { 'up' } else { 'down' })
+        } else {
+            "Sunrise : {0:HH:mm}" -f $state.Sunrise
+            "Sunset  : {0:HH:mm}" -f $state.Sunset
+        }
         "Now     : $mode$(if ($null -ne $override) { ' (toggled by hand)' })"
         "Next    : {0:ddd HH:mm}" -f $state.NextRun
         $lastError = Get-LastError
