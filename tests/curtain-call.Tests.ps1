@@ -136,15 +136,17 @@ Describe 'Get-TaskTrigger' {
         $script:types = $triggers | ForEach-Object { $_.CimClass.CimClassName }
     }
 
-    It 'runs at logon' {
-        $types | Should -Contain 'MSFT_TaskLogonTrigger'
+    It 'runs at logon of the current user, named with computer or domain' {
+        $logon = $triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' }
+        $logon | Should -HaveCount 1
+        $logon.UserId | Should -Be ([Security.Principal.WindowsIdentity]::GetCurrent().Name)
     }
 
     It 'runs at session unlock for the current user (catch-up after sleep)' {
         $unlock = $triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskSessionStateChangeTrigger' }
         $unlock | Should -HaveCount 1
         $unlock.StateChange | Should -Be 8   # TASK_SESSION_UNLOCK
-        $unlock.UserId | Should -Be $env:USERNAME
+        $unlock.UserId | Should -Be ([Security.Principal.WindowsIdentity]::GetCurrent().Name)
     }
 
     It 'runs daily at midnight as a safety net' {
@@ -268,6 +270,13 @@ Describe 'Install and uninstall' {
         Test-Path $copy | Should -BeTrue
         Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
             $TaskName -eq $testTask -and $Action.Arguments -like "*`"$copy`"*" }
+    }
+
+    It 'runs the task as the current user, with limited rights' {
+        Install-CurtainCall 50.84 4.59 $next -Dir $dir -LinkPath $lnk -Name $testTask
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            $Principal.UserId -eq [Security.Principal.WindowsIdentity]::GetCurrent().Name -and
+            $Principal.RunLevel -eq 'Limited' -and $Principal.LogonType -eq 'Interactive' }
     }
 
     It 'fails loudly when the task cannot be registered' {

@@ -247,12 +247,18 @@ function Get-TaskAction([double]$Lat, [double]$Lon, [string]$ScriptPath = $Insta
     New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $cmd
 }
 
+# COMPUTER\user or DOMAIN\user: a bare user name can match the wrong account on a domain PC.
+function Get-CurrentUser {
+    [Security.Principal.WindowsIdentity]::GetCurrent().Name
+}
+
 function Get-TaskTrigger([datetime]$NextRun) {
+    $user = Get-CurrentUser
     # Unlock trigger: catches up after sleep/Modern Standby, where missed time triggers aren't reliably rerun
     $unlock = New-CimInstance -ClientOnly -CimClass (Get-CimClass -Namespace 'ROOT\Microsoft\Windows\TaskScheduler' `
-              -ClassName MSFT_TaskSessionStateChangeTrigger) -Property @{ StateChange = 8; UserId = $env:USERNAME; Enabled = $true }
+              -ClassName MSFT_TaskSessionStateChangeTrigger) -Property @{ StateChange = 8; UserId = $user; Enabled = $true }
     @(
-        New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+        New-ScheduledTaskTrigger -AtLogOn -User $user
         $unlock
         New-ScheduledTaskTrigger -Daily -At '00:00'           # safety net: restarts the chain daily
         New-ScheduledTaskTrigger -Once -At $NextRun
@@ -274,7 +280,7 @@ function Install-CurtainCall([double]$Lat, [double]$Lon, [datetime]$NextRun, [sw
         if ($PSCommandPath -ne $copy) { Copy-Item -Path $PSCommandPath -Destination $copy -Force -ErrorAction Stop }
         $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
                     -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
-        $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+        $principal = New-ScheduledTaskPrincipal -UserId (Get-CurrentUser) -LogonType Interactive -RunLevel Limited
         Register-ScheduledTask -TaskName $Name -Action (Get-TaskAction $Lat $Lon $copy) -Trigger (Get-TaskTrigger $NextRun) `
             -Settings $settings -Principal $principal -Force -ErrorAction Stop | Out-Null
         Remove-Shortcut $LinkPath
