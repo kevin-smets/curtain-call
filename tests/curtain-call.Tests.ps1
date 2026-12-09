@@ -376,6 +376,26 @@ Describe 'Parameters' {
     }
 }
 
+Describe 'Help and version' {
+    It 'shows a synopsis with Get-Help' {
+        (Get-Help $ScriptFile).Synopsis | Should -BeLike '*sunrise*sunset*'
+    }
+
+    It 'documents -<_>' -ForEach 'Lat', 'Lon', 'Install', 'Shortcut', 'Uninstall', 'Show', 'Toggle' {
+        (Get-Help $ScriptFile -Parameter $_).Description | Out-String | Should -Not -BeNullOrEmpty
+    }
+
+    It 'has examples' {
+        (Get-Help $ScriptFile).Examples.Example.Code | Should -Not -BeNullOrEmpty
+    }
+
+    It 'states a version that has an entry in CHANGELOG.md' {
+        (Get-Content $ScriptFile -Raw) -match 'Version\s*:\s*(\d+\.\d+\.\d+)' | Should -BeTrue
+        $version = $Matches[1]
+        Get-Content (Join-Path $PSScriptRoot '..\CHANGELOG.md') -Raw | Should -Match "## \[$([regex]::Escape($version))\]"
+    }
+}
+
 Describe 'Script file' {
     It 'parses without errors in this PowerShell' {
         $errors = $null

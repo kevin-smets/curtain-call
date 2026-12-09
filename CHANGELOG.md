@@ -1,0 +1,13 @@
+# Changelog
+
+## [1.0.0] - unreleased
+
+First public release.
+
+- Switches Windows to light mode at sunrise and dark mode at sunset, with sun times calculated locally (NOAA formula).
+- Runs from Task Scheduler at logon, at unlock, daily at midnight and at each sunrise and sunset, from a copy in `%LOCALAPPDATA%\CurtainCall`.
+- `-Toggle` flips light/dark until the next sunrise or sunset; `-Install -Shortcut` adds a Start menu shortcut for it with hotkey Ctrl+Alt+D.
+- `-Show` prints today's times, the theme that applies now, the next switch and the error of the last failed run.
+- Handles a sunset after local midnight and polar day/night.
+- Rejects conflicting switches and coordinates out of range, such as `50,85` read as 5085.
+- Install, uninstall and rescheduling stop with an error instead of failing silently; a failed first install leaves nothing behind.

@@ -1,22 +1,65 @@
 <#
-  curtain-call.ps1 - switch Windows to light mode at sunrise and dark mode at sunset.
+.SYNOPSIS
+    Switches Windows to light mode at sunrise and to dark mode at sunset.
 
-  Sun times are calculated locally (NOAA formula, no internet needed).
-  Each run sets the correct theme and reschedules the task for the next transition,
-  so nothing keeps running in the background.
+.DESCRIPTION
+    Sun times are calculated locally (NOAA formula, no internet needed). Each run sets the
+    right theme and reschedules the task for the next transition, so nothing keeps running
+    in the background. Without a switch the script does one such run; the scheduled task
+    runs it at logon, at unlock, daily at midnight and at each sunrise and sunset.
 
-  -Install    copy the script to %LOCALAPPDATA%\CurtainCall and register the scheduled task (at logon + at unlock + daily at midnight + at next sunrise/sunset)
-  -Uninstall  remove the scheduled task
-  -Show       only print today's times and the mode that would be set
-  -Toggle     flip light/dark by hand; the choice holds until the next sunrise or sunset
-  -Shortcut   with -Install: add a Start menu shortcut that runs -Toggle, with hotkey Ctrl+Alt+D.
-              Explorer handles the hotkey, so nothing extra keeps running.
-              -Install without -Shortcut removes the shortcut again.
+    If a run of the task fails, its error is kept in %LOCALAPPDATA%\CurtainCall\last-error.txt
+    and -Show prints it.
 
-  -Lat/-Lon   your coordinates (east = positive). When omitted, they are read from
-              Windows location services; -Install stores them in the task.
+    Dot-sourcing the script (. .\curtain-call.ps1) only loads its functions; the tests use this.
 
-  Dot-sourcing the script (. .\curtain-call.ps1) only loads the functions; the tests use this.
+.PARAMETER Lat
+    Your latitude in degrees, -90 to 90 (north = positive). Use a decimal point, not a comma.
+    When -Lat or -Lon is omitted, both are read from Windows location services.
+
+.PARAMETER Lon
+    Your longitude in degrees, -180 to 180 (east = positive). Use a decimal point, not a comma.
+
+.PARAMETER Install
+    Copies the script to %LOCALAPPDATA%\CurtainCall, registers the scheduled task on that copy
+    with your coordinates, and sets the right theme now. Run it again after changing the script.
+
+.PARAMETER Shortcut
+    With -Install: adds a Start menu shortcut that runs -Toggle, with hotkey Ctrl+Alt+D.
+    Explorer handles the hotkey, so nothing extra keeps running. -Install without -Shortcut
+    removes the shortcut again.
+
+.PARAMETER Uninstall
+    Removes the scheduled task, the copy in %LOCALAPPDATA%\CurtainCall and the shortcut.
+
+.PARAMETER Show
+    Prints today's sunrise and sunset, the theme that applies now and the next switch,
+    without changing anything.
+
+.PARAMETER Toggle
+    Flips light/dark by hand. The choice holds until the next sunrise or sunset.
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\curtain-call.ps1 -Install
+
+    Installs with the location from Windows location services.
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\curtain-call.ps1 -Lat 50.85 -Lon 4.35 -Install -Shortcut
+
+    Installs with your own coordinates and adds the Ctrl+Alt+D toggle shortcut.
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\curtain-call.ps1 -Show
+
+    Shows today's times and the next switch.
+
+.NOTES
+    Version : 1.0.0
+    Requires Windows 11 and Windows PowerShell 5.1. No admin rights needed.
+
+.LINK
+    https://github.com/kevin-smets/curtain-call
 #>
 [CmdletBinding(DefaultParameterSetName = 'Run')]
 param(
