@@ -170,6 +170,10 @@ Describe 'Get-TaskAction' {
         $a.Arguments | Should -BeLike '--headless *'
     }
 
+    It 'stores coordinates rounded to 2 decimals (about 1 km), for privacy' {
+        (Get-TaskAction 50.846789 -4.351234).Arguments | Should -BeLike '*-Lat 50.85 -Lon -4.35'
+    }
+
     It 'writes coordinates with a dot, also under a comma-decimal culture' {
         $old = [Threading.Thread]::CurrentThread.CurrentCulture
         try {

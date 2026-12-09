@@ -237,10 +237,13 @@ function Get-WindowsLocation([int]$TimeoutSeconds = 15) {
     }
 }
 
+# The coordinates are stored in the task and the shortcut, rounded to 2 decimals (about 1 km):
+# precise enough for sun times (0.01 degree of longitude is 2.4 seconds), no more precise than needed.
 function Get-TaskAction([double]$Lat, [double]$Lon, [string]$ScriptPath = $InstalledScript) {
     $inv = [Globalization.CultureInfo]::InvariantCulture   # always "50.84", never "50,84"
+    $round = { param($v) [math]::Round($v, 2, [MidpointRounding]::AwayFromZero).ToString($inv) }
     $cmd = '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}" -Lat {1} -Lon {2}' -f `
-           $ScriptPath, $Lat.ToString($inv), $Lon.ToString($inv)
+           $ScriptPath, (& $round $Lat), (& $round $Lon)
     New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $cmd
 }
 
