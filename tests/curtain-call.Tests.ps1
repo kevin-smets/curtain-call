@@ -11,12 +11,12 @@ BeforeAll {
     function MinutesApart([datetime]$a, [datetime]$b) { [math]::Abs(($a.ToUniversalTime() - $b.ToUniversalTime()).TotalMinutes) }
 }
 
-Describe 'Get-SunTimes' {
+Describe 'Get-SunTime' {
     It 'matches Brussels on <Date> within 3 minutes' -ForEach @(
         @{ Date = '2026-06-21'; Sunrise = '2026-06-21 03:29'; Sunset = '2026-06-21 20:00' }
         @{ Date = '2026-12-21'; Sunrise = '2026-12-21 07:44'; Sunset = '2026-12-21 15:39' }
     ) {
-        $t = Get-SunTimes ([datetime]$Date) $BxlLat $BxlLon
+        $t = Get-SunTime ([datetime]$Date) $BxlLat $BxlLon
         MinutesApart $t.Sunrise (Utc $Sunrise) | Should -BeLessOrEqual 3
         MinutesApart $t.Sunset  (Utc $Sunset)  | Should -BeLessOrEqual 3
     }
@@ -25,14 +25,14 @@ Describe 'Get-SunTimes' {
         @{ Date = '2026-06-21'; Polar = 'Day' }
         @{ Date = '2026-12-21'; Polar = 'Night' }
     ) {
-        $t = Get-SunTimes ([datetime]$Date) 78.22 15.65
+        $t = Get-SunTime ([datetime]$Date) 78.22 15.65
         $t.Polar | Should -Be $Polar
         $t.Sunrise | Should -BeNullOrEmpty
         $t.Sunset | Should -BeNullOrEmpty
     }
 
     It 'reports no polar state on an ordinary day' {
-        (Get-SunTimes ([datetime]'2026-06-21') $BxlLat $BxlLon).Polar | Should -BeNullOrEmpty
+        (Get-SunTime ([datetime]'2026-06-21') $BxlLat $BxlLon).Polar | Should -BeNullOrEmpty
     }
 }
 
@@ -90,7 +90,7 @@ Describe 'Get-ThemeState' {
 
     It 'schedules the next run just after the transition, not on it' {
         $s = Get-ThemeState (Utc '2026-12-21 12:00') $BxlLat $BxlLon
-        $sunset = (Get-SunTimes ([datetime]'2026-12-21') $BxlLat $BxlLon).Sunset
+        $sunset = (Get-SunTime ([datetime]'2026-12-21') $BxlLat $BxlLon).Sunset
         ($s.NextRun.ToUniversalTime() - $sunset).TotalMinutes | Should -BeGreaterThan 0
     }
 
@@ -129,10 +129,10 @@ Describe 'Set-Theme' {
     }
 }
 
-Describe 'Get-TaskTriggers' {
+Describe 'Get-TaskTrigger' {
     BeforeAll {
         $script:next = (Get-Date).AddHours(3)
-        $script:triggers = Get-TaskTriggers $next
+        $script:triggers = Get-TaskTrigger $next
         $script:types = $triggers | ForEach-Object { $_.CimClass.CimClassName }
     }
 
@@ -216,7 +216,7 @@ Describe 'Toggle' {
 
 Describe 'Toggle shortcut' {
     It 'runs -Toggle on the installed copy, headless' {
-        Get-ToggleArguments 50.84 4.59 |
+        Get-ToggleArgument 50.84 4.59 |
             Should -BeLike "--headless powershell.exe *`"$env:LOCALAPPDATA\CurtainCall\curtain-call.ps1`" -Lat 50.84 -Lon 4.59 -Toggle"
     }
 
@@ -229,7 +229,7 @@ Describe 'Toggle shortcut' {
         Install-Shortcut 50.84 4.59 $path
         $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
         $lnk.TargetPath | Should -Be (Join-Path $env:windir 'System32\conhost.exe')
-        $lnk.Arguments | Should -Be (Get-ToggleArguments 50.84 4.59)
+        $lnk.Arguments | Should -Be (Get-ToggleArgument 50.84 4.59)
         $lnk.Hotkey | Should -Be 'Alt+Ctrl+D'
         Remove-Shortcut $path
         Test-Path $path | Should -BeFalse

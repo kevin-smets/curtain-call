@@ -102,7 +102,7 @@ $RegPath ='HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 
 # Sunrise and sunset in UTC for the given calendar date. On a day without them, Polar is
 # 'Day' (the sun stays up) or 'Night' (it stays down) and both times are $null.
-function Get-SunTimes([datetime]$Date, [double]$Lat, [double]$Lon) {
+function Get-SunTime([datetime]$Date, [double]$Lat, [double]$Lon) {
     $rad = [math]::PI / 180
     $g = 2 * [math]::PI / 365 * ($Date.DayOfYear - 1)
     $eqTime = 229.18 * (0.000075 + 0.001868 * [math]::Cos($g) - 0.032077 * [math]::Sin($g) `
@@ -131,7 +131,7 @@ function Get-ThemeState([datetime]$Now, [double]$Lat, [double]$Lon) {
     $nowUtc = $Now.ToUniversalTime()
     $events = foreach ($offset in -1, 0, 1) {
         $day = $Now.Date.AddDays($offset)
-        $sun = Get-SunTimes $day $Lat $Lon
+        $sun = Get-SunTime $day $Lat $Lon
         if ($offset -eq 0) { $today = $sun }
         if ($sun.Polar) {
             # no transition that day: its state holds from its local midnight on
@@ -205,7 +205,7 @@ function Switch-Theme($State, [string]$Path = $OverrideFile) {
     $light
 }
 
-function Get-ToggleArguments([double]$Lat, [double]$Lon, [string]$ScriptPath = $InstalledScript) {
+function Get-ToggleArgument([double]$Lat, [double]$Lon, [string]$ScriptPath = $InstalledScript) {
     '{0} -Toggle' -f (Get-TaskAction $Lat $Lon $ScriptPath).Arguments
 }
 
@@ -214,7 +214,7 @@ function Install-Shortcut([double]$Lat, [double]$Lon, [string]$Path = $ToggleSho
                           [string]$ScriptPath = $InstalledScript) {
     $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
     $lnk.TargetPath = Join-Path $env:windir 'System32\conhost.exe'
-    $lnk.Arguments = Get-ToggleArguments $Lat $Lon $ScriptPath
+    $lnk.Arguments = Get-ToggleArgument $Lat $Lon $ScriptPath
     $lnk.Hotkey = 'Ctrl+Alt+D'
     $lnk.IconLocation = (Join-Path $env:windir 'System32\themecpl.dll') + ',0'
     $lnk.Description = 'Switch Windows between light and dark until the next sunrise or sunset'
@@ -246,7 +246,7 @@ function Get-TaskAction([double]$Lat, [double]$Lon, [string]$ScriptPath = $Insta
     New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $cmd
 }
 
-function Get-TaskTriggers([datetime]$NextRun) {
+function Get-TaskTrigger([datetime]$NextRun) {
     # Unlock trigger: catches up after sleep/Modern Standby, where missed time triggers aren't reliably rerun
     $unlock = New-CimInstance -ClientOnly -CimClass (Get-CimClass -Namespace 'ROOT\Microsoft\Windows\TaskScheduler' `
               -ClassName MSFT_TaskSessionStateChangeTrigger) -Property @{ StateChange = 8; UserId = $env:USERNAME; Enabled = $true }
@@ -274,7 +274,7 @@ function Install-CurtainCall([double]$Lat, [double]$Lon, [datetime]$NextRun, [sw
         $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
                     -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
         $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
-        Register-ScheduledTask -TaskName $Name -Action (Get-TaskAction $Lat $Lon $copy) -Trigger (Get-TaskTriggers $NextRun) `
+        Register-ScheduledTask -TaskName $Name -Action (Get-TaskAction $Lat $Lon $copy) -Trigger (Get-TaskTrigger $NextRun) `
             -Settings $settings -Principal $principal -Force -ErrorAction Stop | Out-Null
         Remove-Shortcut $LinkPath
         if ($Shortcut) { Install-Shortcut $Lat $Lon $LinkPath $copy }
@@ -298,7 +298,7 @@ function Uninstall-CurtainCall([string]$Dir = $InstallDir, [string]$LinkPath = $
 # Skipped when the task isn't installed, e.g. when the script is run by hand from the repo.
 function Update-TaskTrigger([datetime]$NextRun, [string]$Name = $TaskName) {
     if (-not (Test-TaskInstalled $Name)) { return }
-    Set-ScheduledTask -TaskName $Name -Trigger (Get-TaskTriggers $NextRun) -ErrorAction Stop | Out-Null
+    Set-ScheduledTask -TaskName $Name -Trigger (Get-TaskTrigger $NextRun) -ErrorAction Stop | Out-Null
 }
 
 # The task runs headless, so the error of a failed run is kept in a file that -Show prints.
