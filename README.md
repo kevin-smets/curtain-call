@@ -10,6 +10,7 @@ Switches Windows to light mode at sunrise and dark mode at sunset. A single Powe
 - Windows PowerShell 5.1 (built in)
 - No admin rights needed
 - For the tests only: Pester 5 or newer (`Install-Module Pester -Scope CurrentUser -SkipPublisherCheck`)
+- For the code analysis only: PSScriptAnalyzer (`Install-Module PSScriptAnalyzer -Scope CurrentUser`)
 
 ## Commands
 
@@ -59,6 +60,12 @@ Run the tests (they change nothing on your system):
 
 ```
 powershell -NoProfile -Command "Invoke-Pester -Path .\tests -Output Detailed"
+```
+
+Check the code with PSScriptAnalyzer (rules and the reasons for the excluded ones are in `PSScriptAnalyzerSettings.psd1`):
+
+```
+Invoke-ScriptAnalyzer -Path .\curtain-call.ps1 -Settings .\PSScriptAnalyzerSettings.psd1
 ```
 
 `-Install` copies the script to `%LOCALAPPDATA%\CurtainCall` and the task runs that copy, so it keeps working if the folder or drive with the repo is gone. After changing the script, run `-Install` again to update the copy. `-Uninstall` removes the task, the copy and the shortcut.
