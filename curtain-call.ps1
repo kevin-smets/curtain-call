@@ -25,9 +25,8 @@
     with your coordinates, and sets the right theme now. Run it again after changing the script.
 
 .PARAMETER Shortcut
-    With -Install: adds a Start menu shortcut that runs -Toggle, with hotkey Ctrl+Alt+D.
-    Explorer handles the hotkey, so nothing extra keeps running. -Install without -Shortcut
-    removes the shortcut again.
+    With -Install: adds a Start menu shortcut "Curtain Call Switch Light-Dark" that runs -Toggle.
+    -Install without -Shortcut removes the shortcut again.
 
 .PARAMETER Uninstall
     Removes the scheduled task, the copy in %LOCALAPPDATA%\CurtainCall and the shortcut.
@@ -47,7 +46,7 @@
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File .\curtain-call.ps1 -Lat 50.85 -Lon 4.35 -Install -Shortcut
 
-    Installs with your own coordinates and adds the Ctrl+Alt+D toggle shortcut.
+    Installs with your own coordinates and adds the Start menu shortcut that toggles light/dark.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File .\curtain-call.ps1 -Show
@@ -97,7 +96,7 @@ $TaskName = 'CurtainCall'
 $InstallDir = Join-Path $env:LOCALAPPDATA 'CurtainCall'   # copy lives here so the task survives the repo drive unmounting
 $InstalledScript = Join-Path $InstallDir 'curtain-call.ps1'
 $OverrideFile = Join-Path $InstallDir 'override.json'     # manual choice made with -Toggle
-$ToggleShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Curtain Call - switch light-dark.lnk'
+$ToggleShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Curtain Call Switch Light-Dark.lnk'
 $RegPath ='HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 
 # Sunrise and sunset in UTC for the given calendar date. On a day without them, Polar is
@@ -209,13 +208,12 @@ function Get-ToggleArgument([double]$Lat, [double]$Lon, [string]$ScriptPath = $I
     '{0} -Toggle' -f (Get-TaskAction $Lat $Lon $ScriptPath).Arguments
 }
 
-# Start menu shortcut that runs -Toggle; Explorer handles its hotkey, so no process keeps running.
+# Start menu shortcut that runs -Toggle.
 function Install-Shortcut([double]$Lat, [double]$Lon, [string]$Path = $ToggleShortcut,
                           [string]$ScriptPath = $InstalledScript) {
     $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
     $lnk.TargetPath = Join-Path $env:windir 'System32\conhost.exe'
     $lnk.Arguments = Get-ToggleArgument $Lat $Lon $ScriptPath
-    $lnk.Hotkey = 'Ctrl+Alt+D'
     $lnk.IconLocation = (Join-Path $env:windir 'System32\themecpl.dll') + ',0'
     $lnk.Description = 'Switch Windows between light and dark until the next sunrise or sunset'
     $lnk.Save()
@@ -370,7 +368,7 @@ try {
 
     if ($Install) {
         Install-CurtainCall $Lat $Lon $state.NextRun -Shortcut:$Shortcut
-        if ($Shortcut) { Write-Host "Ctrl+Alt+D (or Start > 'Curtain Call - switch light-dark') now toggles light/dark." }
+        if ($Shortcut) { Write-Host "Start > 'Curtain Call Switch Light-Dark' now toggles light/dark." }
         Write-Host ("Installed. Theme now {0}, next switch {1:ddd HH:mm}." -f $mode, $state.NextRun)
     } else {
         Update-TaskTrigger $state.NextRun

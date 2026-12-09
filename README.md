@@ -26,7 +26,7 @@ Same, but with your own coordinates (decimal point, not comma; east = positive l
 powershell -NoProfile -ExecutionPolicy Bypass -File .\curtain-call.ps1 -Lat 50.85 -Lon 4.35 -Install
 ```
 
-Install with a Start menu shortcut "Curtain Call - switch light-dark" that toggles light/dark, also with Ctrl+Alt+D. Explorer handles the hotkey, so nothing keeps running. Installing again without `-Shortcut` removes it:
+Install with a Start menu shortcut "Curtain Call Switch Light-Dark" that toggles light/dark. Installing again without `-Shortcut` removes it:
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File .\curtain-call.ps1 -Install -Shortcut

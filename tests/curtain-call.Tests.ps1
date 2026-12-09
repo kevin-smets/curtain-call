@@ -224,13 +224,17 @@ Describe 'Toggle shortcut' {
         Split-Path $ToggleShortcut | Should -Be ([Environment]::GetFolderPath('Programs'))
     }
 
-    It 'writes a shortcut to conhost with hotkey Ctrl+Alt+D' {
+    It 'is called "Curtain Call Switch Light-Dark"' {
+        Split-Path $ToggleShortcut -Leaf | Should -BeExactly 'Curtain Call Switch Light-Dark.lnk'
+    }
+
+    It 'writes a shortcut to conhost without a hotkey' {
         $path = Join-Path $TestDrive 'toggle.lnk'
         Install-Shortcut 50.84 4.59 $path
         $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
         $lnk.TargetPath | Should -Be (Join-Path $env:windir 'System32\conhost.exe')
         $lnk.Arguments | Should -Be (Get-ToggleArgument 50.84 4.59)
-        $lnk.Hotkey | Should -Be 'Alt+Ctrl+D'
+        $lnk.Hotkey | Should -BeNullOrEmpty
         Remove-Shortcut $path
         Test-Path $path | Should -BeFalse
     }
