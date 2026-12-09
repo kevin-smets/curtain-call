@@ -448,6 +448,9 @@ Describe 'Parameters' {
     }
 
     It 'rejects comma decimals passed through -File (50,85 would become 5085)' {
+        # Under 'Stop' (as in GitHub Actions) Windows PowerShell turns the child's stderr into a terminating
+        # error before $LASTEXITCODE can be checked; here the error text is just captured output.
+        $ErrorActionPreference = 'Continue'
         $out = powershell.exe -NoProfile -NonInteractive -File (Resolve-Path $ScriptFile) -Show -Lat '50,85' -Lon '4,35' 2>&1
         $LASTEXITCODE | Should -Not -Be 0 -Because ($out | Out-String)
     }
