@@ -22,6 +22,23 @@ Describe 'Get-SunTime' {
         MinutesApart $t.Sunset  (Utc $Sunset)  | Should -BeLessOrEqual 3
     }
 
+    # Reference times from api.sunrise-sunset.org (local date, converted to UTC). The date passed is
+    # the local calendar date, so for places east of Greenwich sunrise can fall on the UTC day before.
+    It 'matches <City> (<Where>) on <Date> within 3 minutes' -ForEach @(
+        @{ City = 'Sydney';   Where = 'southern hemisphere';           Date = '2026-12-21'; Lat = -33.87; Lon = 151.21
+           Sunrise = '2026-12-20 18:40:39'; Sunset = '2026-12-21 09:05:22' }
+        @{ City = 'Auckland'; Where = 'southern, near the date line';  Date = '2026-12-21'; Lat = -36.85; Lon = 174.76
+           Sunrise = '2026-12-20 16:58:01'; Sunset = '2026-12-21 07:39:32' }
+        @{ City = 'New York'; Where = 'west, sunset on next UTC day';  Date = '2026-06-21'; Lat = 40.71;  Lon = -74.01
+           Sunrise = '2026-06-21 09:25:02'; Sunset = '2026-06-22 00:30:46' }
+        @{ City = 'Honolulu'; Where = 'far west, near the date line';  Date = '2026-06-21'; Lat = 21.31;  Lon = -157.86
+           Sunrise = '2026-06-21 15:50:24'; Sunset = '2026-06-22 05:16:19' }
+    ) {
+        $t = Get-SunTime ([datetime]$Date) $Lat $Lon
+        MinutesApart $t.Sunrise (Utc $Sunrise) | Should -BeLessOrEqual 3
+        MinutesApart $t.Sunset  (Utc $Sunset)  | Should -BeLessOrEqual 3
+    }
+
     It 'reports polar <Polar> on <Date> instead of times (Svalbard)' -ForEach @(
         @{ Date = '2026-06-21'; Polar = 'Day' }
         @{ Date = '2026-12-21'; Polar = 'Night' }
@@ -95,6 +112,14 @@ Describe 'Get-ThemeState' {
         ($s.NextRun.ToUniversalTime() - $sunset).TotalMinutes | Should -BeGreaterThan 0
     }
 
+    It 'schedules the first sunrise after the spring DST switch from the evening before (Brussels)' {
+        # 2026-03-28 20:00 CET; clocks go forward that night. Reference sunrise 2026-03-29 07:24:45 CEST
+        # (api.sunrise-sunset.org) = 05:24:45 UTC; the run comes 1 minute later.
+        $s = Get-ThemeState (Utc '2026-03-28 19:00') $BxlLat $BxlLon
+        $s.Light | Should -BeFalse
+        MinutesApart $s.NextRun (Utc '2026-03-29 05:25:45') | Should -BeLessOrEqual 3
+    }
+
     It 'gives dark when the task catches up late after sleep (unlock at 18:59 on 2026-11-23)' {
         # The sunset run at 16:48 was missed while the PC slept; the unlock run must still pick dark
         $s = Get-ThemeState (Utc '2026-11-23 17:59') 50.84 4.59
@@ -158,6 +183,11 @@ Describe 'Get-TaskTrigger' {
     It 'runs once at the next transition' {
         $once = $triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskTimeTrigger' }
         MinutesApart ([datetime]$once.StartBoundary) $next | Should -BeLessThan 1
+    }
+
+    It 'stores the next transition as an absolute time, so a DST switch before it does not move it' {
+        $once = $triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskTimeTrigger' }
+        $once.StartBoundary | Should -Match '(Z|[+-]\d\d:\d\d)$'
     }
 }
 
