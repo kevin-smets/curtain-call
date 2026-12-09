@@ -268,6 +268,20 @@ function Get-TaskTrigger([datetime]$NextRun) {
     )
 }
 
+# The coordinates stored in the installed task, so -Show and -Toggle don't have to ask Windows again.
+# Returns $null when the task isn't installed or carries no coordinates.
+function Get-InstalledLocation([string]$Name = $TaskName) {
+    $task = Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
+    if (-not $task) { return $null }
+    $m = [regex]::Match(@($task.Actions)[0].Arguments, '-Lat (-?[\d.]+) -Lon (-?[\d.]+)')
+    if (-not $m.Success) { return $null }
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    [pscustomobject]@{
+        Latitude  = [double]::Parse($m.Groups[1].Value, $inv)
+        Longitude = [double]::Parse($m.Groups[2].Value, $inv)
+    }
+}
+
 function Test-TaskInstalled([string]$Name = $TaskName) {
     [bool](Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue)
 }
@@ -339,14 +353,21 @@ try {
     }
 
     if (-not ($PSBoundParameters.ContainsKey('Lat') -and $PSBoundParameters.ContainsKey('Lon'))) {
-        $loc = Get-WindowsLocation
-        if (-not $loc) {
-            throw ("Could not get your location from Windows. Enable it in Settings > Privacy & security > " +
-                   "Location (including 'Let desktop apps access your location'), or pass -Lat and -Lon.")
+        # -Install always asks Windows, so a reinstall picks up a new location; the rest reuse the task's
+        $loc = if (-not $Install) { Get-InstalledLocation }
+        if ($loc) {
+            $Lat = $loc.Latitude
+            $Lon = $loc.Longitude
+        } else {
+            $loc = Get-WindowsLocation
+            if (-not $loc) {
+                throw ("Could not get your location from Windows. Enable it in Settings > Privacy & security > " +
+                       "Location (including 'Let desktop apps access your location'), or pass -Lat and -Lon.")
+            }
+            $Lat = [math]::Round($loc.Latitude, 2)
+            $Lon = [math]::Round($loc.Longitude, 2)
+            Write-Host "Location from Windows: $Lat, $Lon"
         }
-        $Lat = [math]::Round($loc.Latitude, 2)
-        $Lon = [math]::Round($loc.Longitude, 2)
-        Write-Host "Location from Windows: $Lat, $Lon"
     }
 
     $now   = Get-Date

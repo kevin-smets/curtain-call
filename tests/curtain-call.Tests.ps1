@@ -338,6 +338,40 @@ Describe 'Install and uninstall' {
     }
 }
 
+Describe 'Get-InstalledLocation' {
+    BeforeEach {
+        $script:testTask = 'CurtainCall-Pester-' + [guid]::NewGuid()
+    }
+
+    It 'reads the coordinates from the installed task' {
+        Mock Get-ScheduledTask { [pscustomobject]@{ Actions = @(Get-TaskAction 50.84 -4.59) } }
+        $loc = Get-InstalledLocation $testTask
+        $loc.Latitude | Should -Be 50.84
+        $loc.Longitude | Should -Be -4.59
+    }
+
+    It 'reads them with a dot, also under a comma-decimal culture' {
+        Mock Get-ScheduledTask { [pscustomobject]@{ Actions = @(Get-TaskAction 50.84 4.59) } }
+        $old = [Threading.Thread]::CurrentThread.CurrentCulture
+        try {
+            [Threading.Thread]::CurrentThread.CurrentCulture = 'nl-BE'
+            (Get-InstalledLocation $testTask).Latitude | Should -Be 50.84
+        } finally {
+            [Threading.Thread]::CurrentThread.CurrentCulture = $old
+        }
+    }
+
+    It 'returns nothing when no task is installed' {
+        Mock Get-ScheduledTask {}
+        Get-InstalledLocation $testTask | Should -BeNullOrEmpty
+    }
+
+    It 'returns nothing when the task has no coordinates' {
+        Mock Get-ScheduledTask { [pscustomobject]@{ Actions = @([pscustomobject]@{ Arguments = '-File x.ps1' }) } }
+        Get-InstalledLocation $testTask | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'Last error' {
     It 'keeps the error of a run in the install folder, for -Show' {
         $dir = Join-Path $TestDrive 'installed'

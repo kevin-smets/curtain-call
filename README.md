@@ -34,7 +34,7 @@ Install with a Start menu shortcut "Curtain Call Switch Light-Dark" that toggles
 powershell -NoProfile -ExecutionPolicy Bypass -File .\curtain-call.ps1 -Install -Shortcut
 ```
 
-Toggle light/dark once; your choice holds until the next sunrise or sunset. Without `-Lat`/`-Lon` this and `-Show` read your location from Windows each time, which can take a few seconds:
+Toggle light/dark once; your choice holds until the next sunrise or sunset. Without `-Lat`/`-Lon` this and `-Show` use the coordinates of the installed task, or else your location from Windows:
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File .\curtain-call.ps1 -Toggle
