@@ -97,7 +97,10 @@ $InstallDir = Join-Path $env:LOCALAPPDATA 'CurtainCall'   # copy lives here so t
 $InstalledScript = Join-Path $InstallDir 'curtain-call.ps1'
 $OverrideFile = Join-Path $InstallDir 'override.json'     # manual choice made with -Toggle
 $ToggleShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Curtain Call Switch Light-Dark.lnk'
-$RegPath ='HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+$RegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+# Full paths, so the task and the shortcut never depend on the search path
+$Conhost = Join-Path ([Environment]::SystemDirectory) 'conhost.exe'
+$WindowsPowerShell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
 
 # Sunrise and sunset in UTC for the given calendar date. On a day without them, Polar is
 # 'Day' (the sun stays up) or 'Night' (it stays down) and both times are $null.
@@ -212,9 +215,9 @@ function Get-ToggleArgument([double]$Lat, [double]$Lon, [string]$ScriptPath = $I
 function Install-Shortcut([double]$Lat, [double]$Lon, [string]$Path = $ToggleShortcut,
                           [string]$ScriptPath = $InstalledScript) {
     $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
-    $lnk.TargetPath = Join-Path $env:windir 'System32\conhost.exe'
+    $lnk.TargetPath = $Conhost
     $lnk.Arguments = Get-ToggleArgument $Lat $Lon $ScriptPath
-    $lnk.IconLocation = (Join-Path $env:windir 'System32\themecpl.dll') + ',0'
+    $lnk.IconLocation = (Join-Path ([Environment]::SystemDirectory) 'themecpl.dll') + ',0'
     $lnk.Description = 'Switch Windows between light and dark until the next sunrise or sunset'
     $lnk.Save()
 }
@@ -242,9 +245,9 @@ function Get-WindowsLocation([int]$TimeoutSeconds = 15) {
 function Get-TaskAction([double]$Lat, [double]$Lon, [string]$ScriptPath = $InstalledScript) {
     $inv = [Globalization.CultureInfo]::InvariantCulture   # always "50.84", never "50,84"
     $round = { param($v) [math]::Round($v, 2, [MidpointRounding]::AwayFromZero).ToString($inv) }
-    $cmd = '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}" -Lat {1} -Lon {2}' -f `
-           $ScriptPath, (& $round $Lat), (& $round $Lon)
-    New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $cmd
+    $cmd = '--headless "{0}" -NoProfile -ExecutionPolicy Bypass -File "{1}" -Lat {2} -Lon {3}' -f `
+           $WindowsPowerShell, $ScriptPath, (& $round $Lat), (& $round $Lon)
+    New-ScheduledTaskAction -Execute $Conhost -Argument $cmd
 }
 
 # COMPUTER\user or DOMAIN\user: a bare user name can match the wrong account on a domain PC.

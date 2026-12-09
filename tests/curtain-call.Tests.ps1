@@ -7,6 +7,7 @@ BeforeAll {
     # Brussels; reference times from timeanddate.com, in UTC
     $script:BxlLat = 50.85
     $script:BxlLon = 4.35
+    $script:WinPS = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
     function Utc([string]$s) { [datetime]::SpecifyKind([datetime]$s, 'Utc') }
     function MinutesApart([datetime]$a, [datetime]$b) { [math]::Abs(($a.ToUniversalTime() - $b.ToUniversalTime()).TotalMinutes) }
 }
@@ -168,8 +169,8 @@ Describe 'Get-TaskAction' {
 
     It 'runs headless through conhost' {
         $a = Get-TaskAction 50.84 4.59
-        $a.Execute | Should -Be 'conhost.exe'
-        $a.Arguments | Should -BeLike '--headless *'
+        $a.Execute | Should -Be (Join-Path ([Environment]::SystemDirectory) 'conhost.exe')
+        $a.Arguments | Should -BeLike "--headless `"$WinPS`" *"
     }
 
     It 'stores coordinates rounded to 2 decimals (about 1 km), for privacy' {
@@ -223,7 +224,7 @@ Describe 'Toggle' {
 Describe 'Toggle shortcut' {
     It 'runs -Toggle on the installed copy, headless' {
         Get-ToggleArgument 50.84 4.59 |
-            Should -BeLike "--headless powershell.exe *`"$env:LOCALAPPDATA\CurtainCall\curtain-call.ps1`" -Lat 50.84 -Lon 4.59 -Toggle"
+            Should -BeLike "--headless `"$WinPS`" *`"$env:LOCALAPPDATA\CurtainCall\curtain-call.ps1`" -Lat 50.84 -Lon 4.59 -Toggle"
     }
 
     It 'lives in the Start menu of the current user, not in Startup' {
@@ -238,7 +239,7 @@ Describe 'Toggle shortcut' {
         $path = Join-Path $TestDrive 'toggle.lnk'
         Install-Shortcut 50.84 4.59 $path
         $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
-        $lnk.TargetPath | Should -Be (Join-Path $env:windir 'System32\conhost.exe')
+        $lnk.TargetPath | Should -Be (Join-Path ([Environment]::SystemDirectory) 'conhost.exe')
         $lnk.Arguments | Should -Be (Get-ToggleArgument 50.84 4.59)
         $lnk.Hotkey | Should -BeNullOrEmpty
         Remove-Shortcut $path
