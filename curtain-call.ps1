@@ -112,6 +112,7 @@ function Get-SunTime([datetime]$Date, [double]$Lat, [double]$Lon) {
     $decl = 0.006918 - 0.399912 * [math]::Cos($g) + 0.070257 * [math]::Sin($g) `
             - 0.006758 * [math]::Cos(2 * $g) + 0.000907 * [math]::Sin(2 * $g) `
             - 0.002697 * [math]::Cos(3 * $g) + 0.00148 * [math]::Sin(3 * $g)
+    # 90.833 degrees: the sun's upper edge on the horizon, corrected for atmospheric refraction
     $cosHa = [math]::Cos(90.833 * $rad) / ([math]::Cos($Lat * $rad) * [math]::Cos($decl)) `
              - [math]::Tan($Lat * $rad) * [math]::Tan($decl)
     if ($cosHa -lt -1) { return [pscustomobject]@{ Sunrise = $null; Sunset = $null; Polar = 'Day' } }
@@ -180,8 +181,12 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint M
     string lParam, uint fuFlags, uint uTimeout, out System.UIntPtr lpdwResult);
 '@
     }
+    $HWND_BROADCAST   = [IntPtr]0xffff   # every top-level window
+    $WM_SETTINGCHANGE = 0x1A
+    $SMTO_ABORTIFHUNG = 2                # don't wait for windows that don't respond
     $r = [UIntPtr]::Zero
-    [void][Win32.Msg]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'ImmersiveColorSet', 2, 5000, [ref]$r)
+    [void][Win32.Msg]::SendMessageTimeout($HWND_BROADCAST, $WM_SETTINGCHANGE, [UIntPtr]::Zero, 'ImmersiveColorSet',
+                                          $SMTO_ABORTIFHUNG, 5000, [ref]$r)
 }
 
 # The theme chosen with -Toggle ($true = light), or $null when there is none or it has expired.
@@ -257,9 +262,11 @@ function Get-CurrentUser {
 
 function Get-TaskTrigger([datetime]$NextRun) {
     $user = Get-CurrentUser
+    $TASK_SESSION_UNLOCK = 8
     # Unlock trigger: catches up after sleep/Modern Standby, where missed time triggers aren't reliably rerun
     $unlock = New-CimInstance -ClientOnly -CimClass (Get-CimClass -Namespace 'ROOT\Microsoft\Windows\TaskScheduler' `
-              -ClassName MSFT_TaskSessionStateChangeTrigger) -Property @{ StateChange = 8; UserId = $user; Enabled = $true }
+              -ClassName MSFT_TaskSessionStateChangeTrigger) `
+              -Property @{ StateChange = $TASK_SESSION_UNLOCK; UserId = $user; Enabled = $true }
     @(
         New-ScheduledTaskTrigger -AtLogOn -User $user
         $unlock
