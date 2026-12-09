@@ -14,6 +14,8 @@ Switches Windows to light mode at sunrise and dark mode at sunset. A single Powe
 
 ## Commands
 
+The commands use `-ExecutionPolicy Bypass`, so a script from a downloaded zip runs as is. If you run it without Bypass, unblock it first with `Unblock-File .\curtain-call.ps1`.
+
 Install the scheduled task and apply the right theme now. Your location is read from Windows location services (Settings > Privacy & security > Location, including desktop apps) and stored in the task:
 
 ```
