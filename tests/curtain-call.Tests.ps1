@@ -407,8 +407,28 @@ Describe 'Script file' {
         $errors | Should -BeNullOrEmpty
     }
 
-    It 'is checked out with CRLF line endings (.gitattributes)' {
-        $attr = git -C $PSScriptRoot check-attr eol -- ../curtain-call.ps1
-        $attr | Should -BeLike '*: eol: crlf'
+}
+
+# Reads the bytes on disk, so these also work outside a git checkout (e.g. from the release zip)
+Describe 'File <Name>' -ForEach @(
+    @{ Name = 'curtain-call.ps1' }
+    @{ Name = 'tests\curtain-call.Tests.ps1' }
+) {
+    BeforeAll {
+        $script:bytes = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot "..\$Name"))
+    }
+
+    It 'has CRLF line endings only' {
+        $lf = 0; $bareLf = 0
+        for ($i = 0; $i -lt $bytes.Length; $i++) {
+            if ($bytes[$i] -eq 10) { $lf++; if ($i -eq 0 -or $bytes[$i - 1] -ne 13) { $bareLf++ } }
+        }
+        $lf | Should -BeGreaterThan 0
+        $bareLf | Should -Be 0 -Because 'a bare LF means the CRLF from .gitattributes was lost'
+    }
+
+    It 'is plain ASCII (Windows PowerShell 5.1 reads a file without BOM as ANSI)' {
+        $first = [Array]::FindIndex($bytes, [Predicate[byte]] { param($b) $b -gt 127 })
+        $first | Should -Be -1 -Because "byte $first is not ASCII"
     }
 }
