@@ -15,7 +15,7 @@ jobs:
       run:
         shell: powershell   # Windows PowerShell 5.1, the version the script targets
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install Pester and PSScriptAnalyzer
         run: |
